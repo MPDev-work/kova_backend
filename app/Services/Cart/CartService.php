@@ -1,0 +1,243 @@
+<?php
+
+namespace App\Services\Cart;
+
+use App\Models\Cart;
+use App\Models\CartItem;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\User;
+use Illuminate\Validation\ValidationException;
+
+class CartService
+{
+    /**
+     * Get or create active cart for user or guest session.
+     */
+    public function getOrCreateCart(?User $user = null, ?string $sessionId = null): Cart
+    {
+        if ($user) {
+            return Cart::firstOrCreate(['user_id' => $user->id]);
+        }
+
+        if ($sessionId) {
+            return Cart::firstOrCreate(['session_id' => $sessionId]);
+        }
+
+        throw ValidationException::withMessages([
+            'cart' => ['Either an authenticated user or a session ID is required.'],
+        ]);
+    }
+
+    /**
+     * Add item to cart.
+     */
+    public function addItem(
+        Cart $cart,
+        int $productId,
+        int $quantity = 1,
+        ?int $variantId = null
+    ): CartItem {
+        $product = Product::with('store')->findOrFail($productId);
+
+        if ($product->status !== 'published' || ! $product->store || ! $product->store->isApproved()) {
+            throw ValidationException::withMessages([
+                'product' => ['This product is not currently available for purchase.'],
+            ]);
+        }
+
+        if ($variantId) {
+            $variant = ProductVariant::where('product_id', $productId)->findOrFail($variantId);
+            if ($variant->stock_quantity < $quantity) {
+                throw ValidationException::withMessages([
+                    'stock' => ["Only {$variant->stock_quantity} item(s) available in stock for this variant."],
+                ]);
+            }
+        } else {
+            if ($product->stock_quantity < $quantity) {
+                throw ValidationException::withMessages([
+                    'stock' => ["Only {$product->stock_quantity} item(s) available in stock."],
+                ]);
+            }
+        }
+
+        $cartItem = CartItem::where('cart_id', $cart->id)
+            ->where('product_id', $productId)
+            ->where('product_variant_id', $variantId)
+            ->first();
+
+        if ($cartItem) {
+            $newQuantity = $cartItem->quantity + $quantity;
+            $maxStock = $variantId ? $variant->stock_quantity : $product->stock_quantity;
+            if ($newQuantity > $maxStock) {
+                throw ValidationException::withMessages([
+                    'stock' => ["Requested total quantity ({$newQuantity}) exceeds available stock ({$maxStock})."],
+                ]);
+            }
+            $cartItem->quantity = $newQuantity;
+            $cartItem->save();
+        } else {
+            $cartItem = CartItem::create([
+                'cart_id' => $cart->id,
+                'store_id' => $product->store_id,
+                'product_id' => $productId,
+                'product_variant_id' => $variantId,
+                'quantity' => $quantity,
+            ]);
+        }
+
+        return $cartItem->load(['product.primaryImage', 'variant', 'store']);
+    }
+
+    /**
+     * Update quantity of a cart item. Returns null when quantity <= 0 removes the item.
+     */
+    public function updateItemQuantity(Cart $cart, int $cartItemId, int $quantity): ?CartItem
+    {
+        $item = CartItem::where('cart_id', $cart->id)->findOrFail($cartItemId);
+
+        if ($quantity <= 0) {
+            $item->delete();
+
+            return null;
+        }
+
+        $product = $item->product;
+        $maxStock = $item->variant ? $item->variant->stock_quantity : $product->stock_quantity;
+
+        if ($quantity > $maxStock) {
+            throw ValidationException::withMessages([
+                'quantity' => ["Cannot exceed available stock of {$maxStock}."],
+            ]);
+        }
+
+        $item->quantity = $quantity;
+        $item->save();
+
+        return $item->load(['product.primaryImage', 'variant', 'store']);
+    }
+
+    /**
+     * Remove item from cart.
+     */
+    public function removeItem(Cart $cart, int $cartItemId): bool
+    {
+        return (bool) CartItem::where('cart_id', $cart->id)->where('id', $cartItemId)->delete();
+    }
+
+    /**
+     * Clear all items in cart.
+     */
+    public function clearCart(Cart $cart): bool
+    {
+        return (bool) CartItem::where('cart_id', $cart->id)->delete();
+    }
+
+    /**
+     * Get cart details grouped by store with live calculated prices.
+     */
+    public function getCartSummary(Cart $cart): array
+    {
+        $items = CartItem::where('cart_id', $cart->id)
+            ->with(['product.primaryImage', 'variant', 'store'])
+            ->get();
+
+        $storesGrouped = [];
+        $totalAmount = 0.0;
+        $totalItems = 0;
+
+        foreach ($items as $item) {
+            if (! $item->product || ! $item->store) {
+                continue;
+            }
+
+            $storeId = $item->store_id;
+            if (! isset($storesGrouped[$storeId])) {
+                $storesGrouped[$storeId] = [
+                    'store' => [
+                        'id' => $item->store->id,
+                        'name' => $item->store->name,
+                        'slug' => $item->store->slug,
+                        'logo' => $item->store->logo,
+                    ],
+                    'items' => [],
+                    'store_subtotal' => 0.0,
+                ];
+            }
+
+            // Always calculate unit price dynamically from database
+            $unitPrice = $item->variant ? (float) $item->variant->price : (float) $item->product->effective_price;
+            $lineSubtotal = round($unitPrice * $item->quantity, 2);
+
+            $storesGrouped[$storeId]['items'][] = [
+                'id' => $item->id,
+                'product_id' => $item->product_id,
+                'product_name' => $item->product->name,
+                'product_slug' => $item->product->slug,
+                'product_image' => $item->product->primaryImage?->image_url,
+                'variant_id' => $item->product_variant_id,
+                'variant_name' => $item->variant?->name,
+                'unit_price' => $unitPrice,
+                'quantity' => $item->quantity,
+                'subtotal' => $lineSubtotal,
+                'stock_available' => $item->variant ? $item->variant->stock_quantity : $item->product->stock_quantity,
+            ];
+
+            $storesGrouped[$storeId]['store_subtotal'] += $lineSubtotal;
+            $totalAmount += $lineSubtotal;
+            $totalItems += $item->quantity;
+        }
+
+        return [
+            'cart_id' => $cart->id,
+            'total_items' => $totalItems,
+            'total_amount' => round($totalAmount, 2),
+            'stores' => array_values($storesGrouped),
+        ];
+    }
+
+    /**
+     * Synchronize guest cart into user's persistent cart upon login.
+     */
+    public function syncGuestCartToUser(string $sessionId, User $user): Cart
+    {
+        $guestCart = Cart::where('session_id', $sessionId)->first();
+        $userCart = Cart::firstOrCreate(['user_id' => $user->id]);
+
+        if ($guestCart) {
+            $guestItems = CartItem::where('cart_id', $guestCart->id)->with(['product', 'variant'])->get();
+            foreach ($guestItems as $guestItem) {
+                if (! $guestItem->product) {
+                    $guestItem->delete();
+
+                    continue;
+                }
+
+                $maxStock = $guestItem->variant ? $guestItem->variant->stock_quantity : $guestItem->product->stock_quantity;
+                if ($maxStock <= 0) {
+                    $guestItem->delete();
+
+                    continue;
+                }
+
+                $existing = CartItem::where('cart_id', $userCart->id)
+                    ->where('product_id', $guestItem->product_id)
+                    ->where('product_variant_id', $guestItem->product_variant_id)
+                    ->first();
+
+                if ($existing) {
+                    $existing->quantity = min($existing->quantity + $guestItem->quantity, $maxStock);
+                    $existing->save();
+                } else {
+                    $guestItem->cart_id = $userCart->id;
+                    $guestItem->quantity = min($guestItem->quantity, $maxStock);
+                    $guestItem->save();
+                }
+            }
+
+            $guestCart->delete();
+        }
+
+        return $userCart;
+    }
+}

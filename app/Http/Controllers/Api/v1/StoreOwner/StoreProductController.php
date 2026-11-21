@@ -1,0 +1,246 @@
+<?php
+
+namespace App\Http\Controllers\Api\v1\StoreOwner;
+
+use App\Http\Controllers\Controller;
+use App\Models\AuditLog;
+use App\Models\InventoryMovement;
+use App\Models\Product;
+use App\Models\ProductAttribute;
+use App\Models\ProductImage;
+use App\Models\ProductVariant;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+class StoreProductController extends Controller
+{
+    /**
+     * List all products for current store.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $store = $request->user()->store;
+
+        $query = Product::where('store_id', $store->id)
+            ->with(['primaryImage', 'category', 'brand']);
+
+        if ($request->filled('status')) {
+            $query->where('status', $request->input('status'));
+        }
+
+        if ($request->filled('search')) {
+            $search = $request->input('search');
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('sku', 'like', "%{$search}%");
+            });
+        }
+
+        $products = $query->latest()->paginate($request->input('per_page', 15));
+
+        return $this->successResponse($products);
+    }
+
+    /**
+     * Store a new product.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $store = $request->user()->store;
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'sku' => ['required', 'string', 'max:100', 'unique:products,sku'],
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
+            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
+            'description' => ['nullable', 'string'],
+            'short_description' => ['nullable', 'string', 'max:500'],
+            'regular_price' => ['required', 'numeric', 'min:0'],
+            'discount_price' => ['nullable', 'numeric', 'min:0', 'lt:regular_price'],
+            'stock_quantity' => ['required', 'integer', 'min:0'],
+            'low_stock_threshold' => ['nullable', 'integer', 'min:0'],
+            'weight' => ['nullable', 'numeric', 'min:0'],
+            'dimensions' => ['nullable', 'array'],
+            'status' => ['required', 'string', 'in:draft,published,archived'],
+            'is_featured' => ['nullable', 'boolean'],
+            'video_url' => ['nullable', 'url'],
+            'specifications' => ['nullable', 'array'],
+            'seo_title' => ['nullable', 'string', 'max:255'],
+            'seo_description' => ['nullable', 'string', 'max:500'],
+            'seo_keywords' => ['nullable', 'string', 'max:255'],
+
+            // Images array
+            'images' => ['nullable', 'array'],
+            'images.*.image_url' => ['required', 'string', 'url'],
+            'images.*.media_id' => ['nullable', 'integer'],
+            'images.*.sort_order' => ['nullable', 'integer'],
+            'images.*.is_primary' => ['nullable', 'boolean'],
+
+            // Attributes array
+            'attributes' => ['nullable', 'array'],
+            'attributes.*.name' => ['required', 'string'],
+            'attributes.*.values' => ['required', 'array'],
+
+            // Variants array
+            'variants' => ['nullable', 'array'],
+            'variants.*.sku' => ['required', 'string', 'max:100', 'distinct', 'unique:product_variants,sku'],
+            'variants.*.name' => ['required', 'string'],
+            'variants.*.price' => ['required', 'numeric', 'min:0'],
+            'variants.*.stock_quantity' => ['required', 'integer', 'min:0'],
+            'variants.*.attributes' => ['nullable', 'array'],
+            'variants.*.image_url' => ['nullable', 'string', 'url'],
+        ]);
+
+        $product = DB::transaction(function () use ($store, $validated, $request) {
+            $slugBase = Str::slug($validated['name']);
+            $slug = $slugBase;
+            $counter = 1;
+            while (Product::where('store_id', $store->id)->where('slug', $slug)->exists()) {
+                $slug = $slugBase.'-'.$counter++;
+            }
+
+            $product = Product::create(array_merge($validated, [
+                'store_id' => $store->id,
+                'slug' => $slug,
+                'low_stock_threshold' => $validated['low_stock_threshold'] ?? 5,
+            ]));
+
+            // Images
+            if (! empty($validated['images'])) {
+                foreach ($validated['images'] as $img) {
+                    ProductImage::create([
+                        'product_id' => $product->id,
+                        'media_id' => $img['media_id'] ?? null,
+                        'image_url' => $img['image_url'],
+                        'sort_order' => $img['sort_order'] ?? 0,
+                        'is_primary' => $img['is_primary'] ?? false,
+                    ]);
+                }
+            }
+
+            // Attributes
+            if (! empty($validated['attributes'])) {
+                foreach ($validated['attributes'] as $attr) {
+                    ProductAttribute::create([
+                        'product_id' => $product->id,
+                        'name' => $attr['name'],
+                        'values' => $attr['values'],
+                    ]);
+                }
+            }
+
+            // Variants
+            if (! empty($validated['variants'])) {
+                foreach ($validated['variants'] as $var) {
+                    ProductVariant::create([
+                        'product_id' => $product->id,
+                        'sku' => $var['sku'],
+                        'name' => $var['name'],
+                        'price' => $var['price'],
+                        'stock_quantity' => $var['stock_quantity'],
+                        'attributes' => $var['attributes'] ?? null,
+                        'image_url' => $var['image_url'] ?? null,
+                    ]);
+                }
+            }
+
+            // Record initial inventory movement
+            if ($product->stock_quantity > 0) {
+                InventoryMovement::create([
+                    'store_id' => $store->id,
+                    'product_id' => $product->id,
+                    'quantity_change' => $product->stock_quantity,
+                    'type' => 'restock',
+                    'notes' => 'Initial stock on creation',
+                ]);
+            }
+
+            AuditLog::log('product_created', Product::class, $product->id, $store->id, null, ['sku' => $product->sku], $request->user()->id);
+
+            return $product;
+        });
+
+        return $this->createdResponse(
+            $product->load(['images', 'attributes', 'variants']),
+            'Product created successfully.'
+        );
+    }
+
+    /**
+     * Show single product for store owner.
+     */
+    public function show(int $id, Request $request): JsonResponse
+    {
+        $store = $request->user()->store;
+        $product = Product::where('store_id', $store->id)
+            ->with(['images', 'attributes', 'variants', 'category', 'subcategory', 'brand'])
+            ->findOrFail($id);
+
+        return $this->successResponse($product);
+    }
+
+    /**
+     * Update product.
+     */
+    public function update(int $id, Request $request): JsonResponse
+    {
+        $store = $request->user()->store;
+        $product = Product::where('store_id', $store->id)->findOrFail($id);
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'max:255'],
+            'sku' => ['sometimes', 'string', 'max:100', "unique:products,sku,{$product->id}"],
+            'category_id' => ['sometimes', 'integer', 'exists:categories,id'],
+            'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
+            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
+            'description' => ['nullable', 'string'],
+            'short_description' => ['nullable', 'string', 'max:500'],
+            'regular_price' => ['sometimes', 'numeric', 'min:0'],
+            'discount_price' => ['nullable', 'numeric', 'min:0'],
+            'stock_quantity' => ['sometimes', 'integer', 'min:0'],
+            'low_stock_threshold' => ['nullable', 'integer', 'min:0'],
+            'weight' => ['nullable', 'numeric', 'min:0'],
+            'dimensions' => ['nullable', 'array'],
+            'status' => ['sometimes', 'string', 'in:draft,published,archived'],
+            'is_featured' => ['nullable', 'boolean'],
+            'video_url' => ['nullable', 'url'],
+            'specifications' => ['nullable', 'array'],
+            'seo_title' => ['nullable', 'string', 'max:255'],
+            'seo_description' => ['nullable', 'string', 'max:500'],
+            'seo_keywords' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $effectiveRegularPrice = array_key_exists('regular_price', $validated)
+            ? (float) $validated['regular_price']
+            : (float) $product->regular_price;
+
+        if (isset($validated['discount_price']) && (float) $validated['discount_price'] >= $effectiveRegularPrice) {
+            return $this->errorResponse('Discount price must be less than regular price.', [
+                'discount_price' => ['The discount price must be less than the regular price.'],
+            ], 422);
+        }
+
+        $product->update($validated);
+
+        return $this->successResponse(
+            $product->load(['images', 'attributes', 'variants']),
+            'Product updated successfully.'
+        );
+    }
+
+    /**
+     * Delete product.
+     */
+    public function destroy(int $id, Request $request): JsonResponse
+    {
+        $store = $request->user()->store;
+        $product = Product::where('store_id', $store->id)->findOrFail($id);
+
+        $product->delete();
+
+        return $this->successResponse(null, 'Product deleted.');
+    }
+}

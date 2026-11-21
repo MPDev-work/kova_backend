@@ -1,0 +1,418 @@
+<?php
+
+namespace App\Services\Order;
+
+use App\Models\Cart;
+use App\Models\CartItem;
+use App\Models\InventoryMovement;
+use App\Models\Order;
+use App\Models\OrderItem;
+use App\Models\OrderStatusHistory;
+use App\Models\Product;
+use App\Models\ProductVariant;
+use App\Models\Promotion;
+use App\Models\PromotionUsage;
+use App\Models\Store;
+use App\Models\User;
+use App\Services\Bakong\BakongKhqrService;
+use App\Services\Shipping\ShippingService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class OrderService
+{
+    public function __construct(
+        protected ShippingService $shippingService,
+        protected BakongKhqrService $khqrService
+    ) {}
+
+    /**
+     * Process checkout for customer cart.
+     *
+     * @param  array  $shippingMethodPreferences  [store_id => method_id]
+     * @return Order (Parent Order with children loaded)
+     *
+     * @throws ValidationException
+     */
+    public function checkout(
+        User $user,
+        array $shippingAddressData,
+        array $billingAddressData,
+        string $paymentMethod = 'bakong_khqr',
+        ?string $couponCode = null,
+        ?string $notes = null,
+        array $shippingMethodPreferences = []
+    ): Order {
+        // Validate promo code if provided
+        $promotion = null;
+        if (! empty($couponCode)) {
+            $normalizedCode = strtoupper(trim($couponCode));
+            $promotion = Promotion::whereRaw('UPPER(code) = ?', [$normalizedCode])->first();
+            if (! $promotion || ! $promotion->isValid()) {
+                throw ValidationException::withMessages([
+                    'coupon' => ['Coupon code is invalid or has expired.'],
+                ]);
+            }
+
+            if ($promotion->per_customer_limit !== null) {
+                $userUsageCount = PromotionUsage::where('promotion_id', $promotion->id)
+                    ->where('user_id', $user->id)
+                    ->count();
+
+                if ($userUsageCount >= $promotion->per_customer_limit) {
+                    throw ValidationException::withMessages([
+                        'coupon' => ['You have already reached the usage limit for this promotion code.'],
+                    ]);
+                }
+            }
+        }
+
+        $province = $shippingAddressData['province'] ?? 'Phnom Penh';
+
+        return DB::transaction(function () use (
+            $user,
+            $shippingAddressData,
+            $billingAddressData,
+            $paymentMethod,
+            $notes,
+            $shippingMethodPreferences,
+            $province,
+            $promotion
+        ) {
+            $cart = Cart::where('user_id', $user->id)->lockForUpdate()->first();
+            if (! $cart) {
+                throw ValidationException::withMessages([
+                    'cart' => ['Shopping cart is empty.'],
+                ]);
+            }
+
+            $cartItems = CartItem::where('cart_id', $cart->id)
+                ->with(['product', 'variant', 'store.bakongAccount'])
+                ->get();
+
+            if ($cartItems->isEmpty()) {
+                throw ValidationException::withMessages([
+                    'cart' => ['Shopping cart is empty.'],
+                ]);
+            }
+
+            // Group cart items by store
+            $storeGroups = $cartItems->groupBy('store_id');
+            $parentOrderNumber = 'ORD-'.date('Ymd').'-'.strtoupper(Str::random(6));
+
+            // Create Parent Order
+            $parentOrder = Order::create([
+                'user_id' => $user->id,
+                'order_number' => $parentOrderNumber,
+                'customer_name' => $shippingAddressData['full_name'] ?? $user->name,
+                'customer_email' => $shippingAddressData['email'] ?? $user->email,
+                'customer_phone' => $shippingAddressData['phone'] ?? $user->phone ?? 'N/A',
+                'shipping_address' => $shippingAddressData,
+                'billing_address' => $billingAddressData,
+                'payment_method' => $paymentMethod,
+                'subtotal_amount' => 0.00,
+                'discount_amount' => 0.00,
+                'shipping_amount' => 0.00,
+                'tax_amount' => 0.00,
+                'total_amount' => 0.00,
+                'currency' => 'USD',
+                'payment_status' => 'pending',
+                'status' => 'pending',
+                'notes' => $notes,
+            ]);
+
+            $parentSubtotal = 0.00;
+            $parentShipping = 0.00;
+            $parentDiscount = 0.00;
+            $parentTotal = 0.00;
+
+            $childOrders = [];
+
+            // Process each store's items independently
+            foreach ($storeGroups as $storeId => $items) {
+                $store = Store::findOrFail($storeId);
+                if (! $store->isApproved()) {
+                    throw ValidationException::withMessages([
+                        'store' => ["Store '{$store->name}' is currently unavailable for checkout."],
+                    ]);
+                }
+
+                $childOrderNumber = $parentOrderNumber.'-S'.$store->id;
+                $childSubtotal = 0.00;
+                $totalWeight = 0.00;
+
+                // 1. Lock and validate stock for each item in store
+                $processedItems = [];
+                foreach ($items as $item) {
+                    // Lock product for update
+                    $product = Product::lockForUpdate()->findOrFail($item->product_id);
+                    if ($product->status !== 'published') {
+                        throw ValidationException::withMessages([
+                            'product' => ["Product '{$product->name}' is no longer available for purchase."],
+                        ]);
+                    }
+
+                    $variant = null;
+                    if ($item->product_variant_id) {
+                        $variant = ProductVariant::where('product_id', $product->id)
+                            ->lockForUpdate()
+                            ->findOrFail($item->product_variant_id);
+                        if ($variant->stock_quantity < $item->quantity) {
+                            throw ValidationException::withMessages([
+                                'stock' => ["Not enough stock for variant {$variant->name} of {$product->name}."],
+                            ]);
+                        }
+                    } else {
+                        if ($product->stock_quantity < $item->quantity) {
+                            throw ValidationException::withMessages([
+                                'stock' => ["Not enough stock for product {$product->name}."],
+                            ]);
+                        }
+                    }
+
+                    $unitPrice = $variant ? (float) $variant->price : (float) $product->effective_price;
+                    $lineTotal = round($unitPrice * $item->quantity, 2);
+                    $childSubtotal += $lineTotal;
+
+                    $itemWeight = (float) ($product->weight ?? 0.0) * $item->quantity;
+                    $totalWeight += $itemWeight;
+
+                    $processedItems[] = [
+                        'product' => $product,
+                        'variant' => $variant,
+                        'unit_price' => $unitPrice,
+                        'quantity' => $item->quantity,
+                        'line_total' => $lineTotal,
+                    ];
+                }
+
+                // 2. Calculate store shipping
+                $shippingMethodId = $shippingMethodPreferences[$store->id] ?? null;
+                $shippingInfo = $this->shippingService->calculateStoreShipping(
+                    $store,
+                    $shippingMethodId,
+                    $province,
+                    $childSubtotal,
+                    $totalWeight
+                );
+
+                $childShippingAmount = (float) $shippingInfo['shipping_fee'];
+
+                // 3. Calculate store discount if coupon applicable
+                $childDiscountAmount = 0.00;
+                if ($promotion && (! $promotion->store_id || $promotion->store_id === $store->id)) {
+                    if ($promotion->min_order_amount !== null && $childSubtotal < (float) $promotion->min_order_amount) {
+                        throw ValidationException::withMessages([
+                            'coupon' => ["Minimum order amount of \${$promotion->min_order_amount} is required for coupon {$promotion->code}."],
+                        ]);
+                    }
+
+                    if ($promotion->discount_type === 'percentage') {
+                        $childDiscountAmount = round(($childSubtotal * (float) $promotion->discount_value) / 100, 2);
+                    } elseif ($promotion->discount_type === 'fixed_amount') {
+                        $childDiscountAmount = min((float) $promotion->discount_value, $childSubtotal);
+                    } elseif ($promotion->discount_type === 'free_shipping') {
+                        // Waive shipping once: shipping_amount records base fee and discount_amount offsets it
+                        $childDiscountAmount = $childShippingAmount;
+                    }
+
+                    if ($promotion->max_discount_amount && $childDiscountAmount > (float) $promotion->max_discount_amount) {
+                        $childDiscountAmount = (float) $promotion->max_discount_amount;
+                    }
+                }
+
+                $childTotalAmount = max(0, round($childSubtotal + $childShippingAmount - $childDiscountAmount, 2));
+
+                // 4. Create Child Order
+                $childOrder = Order::create([
+                    'parent_id' => $parentOrder->id,
+                    'store_id' => $store->id,
+                    'user_id' => $user->id,
+                    'order_number' => $childOrderNumber,
+                    'customer_name' => $shippingAddressData['full_name'] ?? $user->name,
+                    'customer_email' => $shippingAddressData['email'] ?? $user->email,
+                    'customer_phone' => $shippingAddressData['phone'] ?? $user->phone ?? 'N/A',
+                    'shipping_address' => $shippingAddressData,
+                    'billing_address' => $billingAddressData,
+                    'shipping_method_name' => $shippingInfo['shipping_method_name'],
+                    'payment_method' => $paymentMethod,
+                    'subtotal_amount' => $childSubtotal,
+                    'discount_amount' => $childDiscountAmount,
+                    'shipping_amount' => $childShippingAmount,
+                    'tax_amount' => 0.00,
+                    'total_amount' => $childTotalAmount,
+                    'currency' => 'USD',
+                    'payment_status' => 'pending',
+                    'status' => 'pending',
+                ]);
+
+                // 5. Create Order Items & deduct inventory
+                foreach ($processedItems as $pItem) {
+                    $prod = $pItem['product'];
+                    $v = $pItem['variant'];
+
+                    OrderItem::create([
+                        'order_id' => $childOrder->id,
+                        'store_id' => $store->id,
+                        'product_id' => $prod->id,
+                        'product_variant_id' => $v?->id,
+                        'product_name' => $prod->name.($v ? " ({$v->name})" : ''),
+                        'product_sku' => $v?->sku ?? $prod->sku,
+                        'unit_price' => $pItem['unit_price'],
+                        'quantity' => $pItem['quantity'],
+                        'subtotal' => $pItem['line_total'],
+                        'discount' => 0.00,
+                        'tax' => 0.00,
+                        'total' => $pItem['line_total'],
+                        'attributes_snapshot' => $v?->attributes,
+                    ]);
+
+                    // Deduct stock without allowing negative inventory
+                    if ($v) {
+                        $v->decrement('stock_quantity', $pItem['quantity']);
+                        $deductProductStock = min($prod->stock_quantity, $pItem['quantity']);
+                        if ($deductProductStock > 0) {
+                            $prod->decrement('stock_quantity', $deductProductStock);
+                        }
+                    } else {
+                        $prod->decrement('stock_quantity', $pItem['quantity']);
+                    }
+
+                    // Record inventory movement
+                    InventoryMovement::create([
+                        'store_id' => $store->id,
+                        'product_id' => $prod->id,
+                        'product_variant_id' => $v?->id,
+                        'quantity_change' => -$pItem['quantity'],
+                        'type' => 'sale',
+                        'reference_type' => Order::class,
+                        'reference_id' => $childOrder->id,
+                        'notes' => "Sold via order #{$childOrder->order_number}",
+                    ]);
+                }
+
+                OrderStatusHistory::create([
+                    'order_id' => $childOrder->id,
+                    'status' => 'pending',
+                    'notes' => 'Child order created awaiting payment verification.',
+                ]);
+
+                $parentSubtotal += $childSubtotal;
+                $parentShipping += $childShippingAmount;
+                $parentDiscount += $childDiscountAmount;
+                $parentTotal += $childTotalAmount;
+
+                $childOrders[] = $childOrder;
+            }
+
+            // 6. Update Parent Order Totals
+            $parentOrder->update([
+                'subtotal_amount' => $parentSubtotal,
+                'discount_amount' => $parentDiscount,
+                'shipping_amount' => $parentShipping,
+                'total_amount' => $parentTotal,
+            ]);
+
+            OrderStatusHistory::create([
+                'order_id' => $parentOrder->id,
+                'status' => 'pending',
+                'notes' => 'Parent order created for checkout.',
+            ]);
+
+            // 7. Track Promotion Usage if applied
+            if ($promotion && $parentDiscount > 0) {
+                PromotionUsage::create([
+                    'promotion_id' => $promotion->id,
+                    'user_id' => $user->id,
+                    'order_id' => $parentOrder->id,
+                    'discount_applied' => $parentDiscount,
+                ]);
+                $promotion->increment('total_used');
+            }
+
+            // 8. Generate dynamic KHQR payments for all child orders if payment method is bakong_khqr
+            if ($paymentMethod === 'bakong_khqr') {
+                foreach ($childOrders as $childOrder) {
+                    $this->khqrService->generateForChildOrder($childOrder, $parentOrder);
+                }
+            }
+
+            // 9. Clear customer's shopping cart
+            $cart->items()->delete();
+
+            return $parentOrder->load([
+                'children.store',
+                'children.items',
+                'children.bakongTransaction',
+            ]);
+        });
+    }
+
+    /**
+     * Cancel an order and restore inventory.
+     */
+    public function cancelOrder(Order $order, ?string $reason = null, ?User $user = null): bool
+    {
+        if ($order->status === 'cancelled') {
+            return false;
+        }
+
+        return DB::transaction(function () use ($order, $reason, $user) {
+            $ordersToCancel = $order->isParent() ? $order->children : collect([$order]);
+
+            foreach ($ordersToCancel as $child) {
+                if ($child->status !== 'cancelled') {
+                    // Restore inventory
+                    foreach ($child->items as $item) {
+                        if ($item->product_id) {
+                            Product::where('id', $item->product_id)->increment('stock_quantity', $item->quantity);
+                        }
+                        if ($item->product_variant_id) {
+                            ProductVariant::where('id', $item->product_variant_id)->increment('stock_quantity', $item->quantity);
+                        }
+
+                        InventoryMovement::create([
+                            'store_id' => $child->store_id,
+                            'product_id' => $item->product_id,
+                            'product_variant_id' => $item->product_variant_id,
+                            'quantity_change' => $item->quantity,
+                            'type' => 'cancellation',
+                            'reference_type' => Order::class,
+                            'reference_id' => $child->id,
+                            'notes' => "Restocked due to order #{$child->order_number} cancellation",
+                        ]);
+                    }
+
+                    $child->update([
+                        'status' => 'cancelled',
+                        'cancelled_at' => now(),
+                    ]);
+
+                    OrderStatusHistory::create([
+                        'order_id' => $child->id,
+                        'status' => 'cancelled',
+                        'notes' => $reason ?: 'Order cancelled.',
+                        'changed_by' => $user?->id,
+                    ]);
+                }
+            }
+
+            if ($order->isParent()) {
+                $order->update([
+                    'status' => 'cancelled',
+                    'cancelled_at' => now(),
+                ]);
+
+                OrderStatusHistory::create([
+                    'order_id' => $order->id,
+                    'status' => 'cancelled',
+                    'notes' => $reason ?: 'Parent order cancelled.',
+                    'changed_by' => $user?->id,
+                ]);
+            }
+
+            return true;
+        });
+    }
+}

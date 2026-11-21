@@ -1,0 +1,131 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
+
+class Product extends Model
+{
+    use HasFactory, SoftDeletes;
+
+    protected $fillable = [
+        'store_id',
+        'category_id',
+        'subcategory_id',
+        'brand_id',
+        'name',
+        'slug',
+        'sku',
+        'description',
+        'short_description',
+        'regular_price',
+        'discount_price',
+        'stock_quantity',
+        'low_stock_threshold',
+        'weight',
+        'dimensions',
+        'status',
+        'is_featured',
+        'video_url',
+        'specifications',
+        'seo_title',
+        'seo_description',
+        'seo_keywords',
+    ];
+
+    protected function casts(): array
+    {
+        return [
+            'regular_price' => 'decimal:2',
+            'discount_price' => 'decimal:2',
+            'weight' => 'decimal:2',
+            'stock_quantity' => 'integer',
+            'low_stock_threshold' => 'integer',
+            'dimensions' => 'array',
+            'specifications' => 'array',
+            'is_featured' => 'boolean',
+        ];
+    }
+
+    public function store(): BelongsTo
+    {
+        return $this->belongsTo(Store::class);
+    }
+
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(Category::class, 'category_id');
+    }
+
+    public function subcategory(): BelongsTo
+    {
+        return $this->belongsTo(Category::class, 'subcategory_id');
+    }
+
+    public function brand(): BelongsTo
+    {
+        return $this->belongsTo(Brand::class);
+    }
+
+    public function images(): HasMany
+    {
+        return $this->hasMany(ProductImage::class)->orderBy('sort_order');
+    }
+
+    public function primaryImage(): HasOne
+    {
+        return $this->hasOne(ProductImage::class)->ofMany([
+            'is_primary' => 'max',
+            'id' => 'min',
+        ]);
+    }
+
+    public function attributes(): HasMany
+    {
+        return $this->hasMany(ProductAttribute::class);
+    }
+
+    public function variants(): HasMany
+    {
+        return $this->hasMany(ProductVariant::class);
+    }
+
+    public function inventoryMovements(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class);
+    }
+
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class);
+    }
+
+    public function getEffectivePriceAttribute(): float
+    {
+        if ($this->discount_price !== null && $this->discount_price > 0 && $this->discount_price < $this->regular_price) {
+            return (float) $this->discount_price;
+        }
+
+        return (float) $this->regular_price;
+    }
+
+    public function scopePublished($query)
+    {
+        return $query->where('status', 'published');
+    }
+
+    public function scopeFeatured($query)
+    {
+        return $query->where('is_featured', true);
+    }
+
+    public function scopeInStock($query)
+    {
+        return $query->where('stock_quantity', '>', 0);
+    }
+}

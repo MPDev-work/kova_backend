@@ -1,0 +1,89 @@
+<?php
+
+namespace App\Http\Controllers\Api\v1;
+
+use App\Http\Controllers\Controller;
+use App\Models\Store;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class StoreController extends Controller
+{
+    /**
+     * Public list of approved stores with pagination and search.
+     */
+    public function index(Request $request): JsonResponse
+    {
+        $query = Store::where('status', 'approved');
+
+        if ($request->has('search')) {
+            $search = $request->input('search');
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('description', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->boolean('verified_only')) {
+            $query->where('is_verified', true);
+        }
+
+        $stores = $query->withCount('products')
+            ->orderBy('is_verified', 'desc')
+            ->orderBy('name')
+            ->paginate($request->input('per_page', 15));
+
+        return $this->successResponse($stores);
+    }
+
+    /**
+     * Public store profile by slug or ID.
+     */
+    public function show(string $slugOrId): JsonResponse
+    {
+        $store = Store::where('status', 'approved')
+            ->where(function ($query) use ($slugOrId) {
+                $query->where('slug', $slugOrId)->orWhere('id', $slugOrId);
+            })
+            ->withCount(['products', 'reviews'])
+            ->with(['shippingMethods' => fn ($q) => $q->where('is_active', true)])
+            ->firstOrFail();
+
+        return $this->successResponse($store);
+    }
+
+    /**
+     * Public products of a specific store.
+     */
+    public function products(string $slugOrId, Request $request): JsonResponse
+    {
+        $store = Store::where('status', 'approved')
+            ->where(function ($query) use ($slugOrId) {
+                $query->where('slug', $slugOrId)->orWhere('id', $slugOrId);
+            })
+            ->firstOrFail();
+
+        $query = $store->products()
+            ->where('status', 'published')
+            ->with(['primaryImage', 'images', 'variants', 'category', 'brand', 'store'])
+            ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
+            ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating');
+
+        if ($request->has('category_id')) {
+            $query->where('category_id', $request->input('category_id'));
+        }
+
+        $products = $query->paginate($request->input('per_page', 20));
+
+        return $this->successResponse([
+            'store' => [
+                'id' => $store->id,
+                'name' => $store->name,
+                'slug' => $store->slug,
+                'logo' => $store->logo,
+                'banner' => $store->banner,
+            ],
+            'products' => $products,
+        ]);
+    }
+}
