@@ -162,12 +162,17 @@ class CartService
                     ],
                     'items' => [],
                     'store_subtotal' => 0.0,
+                    'all_free_shipping' => true,
                 ];
             }
 
             // Always calculate unit price dynamically from database
             $unitPrice = $item->variant ? (float) $item->variant->price : (float) $item->product->effective_price;
             $lineSubtotal = round($unitPrice * $item->quantity, 2);
+            $itemFreeShipping = (bool) $item->product->free_shipping;
+            if (! $itemFreeShipping) {
+                $storesGrouped[$storeId]['all_free_shipping'] = false;
+            }
 
             $storesGrouped[$storeId]['items'][] = [
                 'id' => $item->id,
@@ -181,6 +186,7 @@ class CartService
                 'quantity' => $item->quantity,
                 'subtotal' => $lineSubtotal,
                 'stock_available' => $item->variant ? $item->variant->stock_quantity : $item->product->stock_quantity,
+                'free_shipping' => $itemFreeShipping,
             ];
 
             $storesGrouped[$storeId]['store_subtotal'] += $lineSubtotal;

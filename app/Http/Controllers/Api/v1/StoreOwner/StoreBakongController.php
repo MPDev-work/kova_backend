@@ -26,9 +26,17 @@ class StoreBakongController extends Controller
         $account = $store->bakongAccount;
         $config = $store->paymentConfiguration;
 
+        $decrypted = $account?->getDecryptedToken();
+        $maskedToken = null;
+        if (is_string($decrypted) && strlen($decrypted) >= 12) {
+            $maskedToken = substr($decrypted, 0, 8).'••••••••'.substr($decrypted, -6);
+        } elseif (! empty($decrypted)) {
+            $maskedToken = '••••••••';
+        }
+
         return $this->successResponse([
-            'is_connected' => $config?->is_connected ?? false,
-            'is_enabled' => $config?->is_enabled ?? false,
+            'is_connected' => $config?->is_connected ?? ($account?->connection_status === 'connected'),
+            'is_enabled' => $config?->is_enabled ?? ($account?->connection_status === 'connected'),
             'connection_status' => $account?->connection_status ?? 'disconnected',
             'account' => $account ? [
                 'bakong_account_id' => $account->bakong_account_id,
@@ -36,6 +44,8 @@ class StoreBakongController extends Controller
                 'merchant_name' => $account->merchant_name,
                 'merchant_city' => $account->merchant_city,
                 'merchant_category_code' => $account->merchant_category_code,
+                'has_token' => ! empty($decrypted),
+                'token_masked' => $maskedToken,
                 'token_expires_at' => $account->token_expires_at,
                 'last_checked_at' => $account->last_checked_at,
             ] : null,
@@ -47,22 +57,23 @@ class StoreBakongController extends Controller
      */
     public function connect(Request $request): JsonResponse
     {
+        $store = $request->user()->store;
+        $hasExistingToken = ! empty($store?->bakongAccount?->encrypted_token);
+
         $validated = $request->validate([
             'bakong_account_id' => ['required', 'string', 'max:32', 'regex:/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/'],
             'registered_email' => ['required', 'email', 'max:255'],
-            'api_token' => ['required', 'string', 'min:10'],
+            'api_token' => [$hasExistingToken ? 'nullable' : 'required', 'string', 'min:10'],
             'merchant_name' => ['required', 'string', 'max:100'],
             'merchant_city' => ['nullable', 'string', 'max:50'],
             'merchant_category_code' => ['nullable', 'string', 'max:10'],
         ]);
 
-        $store = $request->user()->store;
-
         $account = $this->tokenService->connectStoreBakong(
             $store,
             $validated['bakong_account_id'],
             $validated['registered_email'],
-            $validated['api_token'],
+            ! empty($validated['api_token']) ? $validated['api_token'] : null,
             $validated['merchant_name'],
             $validated['merchant_city'] ?? 'Phnom Penh',
             $validated['merchant_category_code'] ?? null

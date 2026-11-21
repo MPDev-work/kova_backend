@@ -65,7 +65,14 @@ class StoreController extends Controller
 
         $query = $store->products()
             ->where('status', 'published')
-            ->with(['primaryImage', 'images', 'variants', 'category', 'brand', 'store'])
+            ->with([
+                'primaryImage',
+                'images',
+                'variants',
+                'category',
+                'brand',
+                'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
+            ])
             ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
             ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating');
 

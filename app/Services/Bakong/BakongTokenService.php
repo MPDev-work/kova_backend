@@ -22,22 +22,27 @@ class BakongTokenService
         Store $store,
         string $bakongAccountId,
         string $registeredEmail,
-        string $apiToken,
+        ?string $apiToken,
         string $merchantName,
         string $merchantCity = 'Phnom Penh',
         ?string $merchantCategoryCode = null
     ): BakongAccount {
-        // Find or create BakongAccount for store
+        // Find or create BakongAccount for store (keep existing stored token if not replacing)
         $bakongAccount = BakongAccount::firstOrNew(['store_id' => $store->id]);
         $bakongAccount->bakong_account_id = trim($bakongAccountId);
         $bakongAccount->registered_email = trim($registeredEmail);
         $bakongAccount->merchant_name = trim($merchantName);
         $bakongAccount->merchant_city = trim($merchantCity) ?: 'Phnom Penh';
         $bakongAccount->merchant_category_code = $merchantCategoryCode ? trim($merchantCategoryCode) : null;
-        $bakongAccount->setToken($apiToken);
+        if (! empty($apiToken)) {
+            $bakongAccount->setToken(trim($apiToken));
+            $bakongAccount->token_expires_at = $this->extractJwtExpiry($apiToken) ?? now()->addDays(90);
+        } elseif (! $bakongAccount->token_expires_at) {
+            $existing = $bakongAccount->getDecryptedToken();
+            $bakongAccount->token_expires_at = $existing ? ($this->extractJwtExpiry($existing) ?? now()->addDays(90)) : now()->addDays(90);
+        }
         $bakongAccount->connection_status = 'connected';
         $bakongAccount->last_checked_at = now();
-        $bakongAccount->token_expires_at = $this->extractJwtExpiry($apiToken) ?? now()->addDays(90);
         $bakongAccount->save();
 
         // Update or create store payment configuration

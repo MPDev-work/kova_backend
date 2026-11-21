@@ -11,6 +11,7 @@ use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -53,7 +54,7 @@ class StoreProductController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'sku' => ['required', 'string', 'max:100', 'unique:products,sku'],
-            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'description' => ['nullable', 'string'],
@@ -66,6 +67,7 @@ class StoreProductController extends Controller
             'dimensions' => ['nullable', 'array'],
             'status' => ['required', 'string', 'in:draft,published,archived'],
             'is_featured' => ['nullable', 'boolean'],
+            'free_shipping' => ['nullable', 'boolean'],
             'video_url' => ['nullable', 'url'],
             'specifications' => ['nullable', 'array'],
             'seo_title' => ['nullable', 'string', 'max:255'],
@@ -110,15 +112,7 @@ class StoreProductController extends Controller
 
             // Images
             if (! empty($validated['images'])) {
-                foreach ($validated['images'] as $img) {
-                    ProductImage::create([
-                        'product_id' => $product->id,
-                        'media_id' => $img['media_id'] ?? null,
-                        'image_url' => $img['image_url'],
-                        'sort_order' => $img['sort_order'] ?? 0,
-                        'is_primary' => $img['is_primary'] ?? false,
-                    ]);
-                }
+                $this->syncProductImages($product, $validated['images']);
             }
 
             // Attributes
@@ -193,7 +187,7 @@ class StoreProductController extends Controller
         $validated = $request->validate([
             'name' => ['sometimes', 'string', 'max:255'],
             'sku' => ['sometimes', 'string', 'max:100', "unique:products,sku,{$product->id}"],
-            'category_id' => ['sometimes', 'integer', 'exists:categories,id'],
+            'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
             'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'description' => ['nullable', 'string'],
@@ -206,11 +200,20 @@ class StoreProductController extends Controller
             'dimensions' => ['nullable', 'array'],
             'status' => ['sometimes', 'string', 'in:draft,published,archived'],
             'is_featured' => ['nullable', 'boolean'],
+            'free_shipping' => ['nullable', 'boolean'],
             'video_url' => ['nullable', 'url'],
             'specifications' => ['nullable', 'array'],
             'seo_title' => ['nullable', 'string', 'max:255'],
             'seo_description' => ['nullable', 'string', 'max:500'],
             'seo_keywords' => ['nullable', 'string', 'max:255'],
+
+            // Optional images array (only synced when provided)
+            'images' => ['sometimes', 'array', 'max:8'],
+            'images.*.id' => ['nullable', 'integer'],
+            'images.*.image_url' => ['required', 'string', 'url'],
+            'images.*.media_id' => ['nullable', 'integer'],
+            'images.*.sort_order' => ['nullable', 'integer'],
+            'images.*.is_primary' => ['nullable', 'boolean'],
         ]);
 
         $effectiveRegularPrice = array_key_exists('regular_price', $validated)
@@ -223,12 +226,55 @@ class StoreProductController extends Controller
             ], 422);
         }
 
-        $product->update($validated);
+        DB::transaction(function () use ($product, $validated) {
+            $product->update(Arr::except($validated, ['images']));
+
+            if (array_key_exists('images', $validated)) {
+                $this->syncProductImages($product, $validated['images'] ?? []);
+            }
+        });
 
         return $this->successResponse(
-            $product->load(['images', 'attributes', 'variants']),
+            $product->fresh(['primaryImage', 'images', 'attributes', 'variants']),
             'Product updated successfully.'
         );
+    }
+
+    /**
+     * Sync product gallery images and guarantee exactly one primary image when non-empty.
+     *
+     * @param  array<int, array<string, mixed>>  $images
+     */
+    protected function syncProductImages(Product $product, array $images): void
+    {
+        $existingById = $product->images()->get()->keyBy('id');
+        $product->images()->delete();
+
+        if (empty($images)) {
+            return;
+        }
+
+        // Determine the single primary index (first flagged primary, or fallback to index 0)
+        $primaryIdx = 0;
+        foreach ($images as $idx => $img) {
+            if (! empty($img['is_primary'])) {
+                $primaryIdx = $idx;
+                break;
+            }
+        }
+
+        foreach (array_values($images) as $idx => $img) {
+            $existing = isset($img['id']) ? $existingById->get((int) $img['id']) : null;
+
+            ProductImage::create([
+                'product_id' => $product->id,
+                'media_id' => $img['media_id'] ?? $existing?->media_id,
+                'image_url' => $img['image_url'],
+                'public_id' => $existing?->public_id,
+                'sort_order' => $img['sort_order'] ?? $idx,
+                'is_primary' => $idx === $primaryIdx,
+            ]);
+        }
     }
 
     /**

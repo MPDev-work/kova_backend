@@ -3,23 +3,41 @@
 namespace App\Services\Bakong;
 
 use App\Models\BakongTransaction;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class BakongVerificationService
 {
+    public const VERIFY_COOLDOWN_SECONDS = 6;
+
     public function __construct(
         protected BakongService $bakongService
     ) {}
 
     /**
      * Check and verify transaction by MD5 hash with Bakong Open API.
+     * Uses DB-first lookup + per-transaction cooldown to protect daily Bakong API quota.
      */
-    public function verifyTransaction(BakongTransaction $transaction): ?array
+    public function verifyTransaction(BakongTransaction $transaction, bool $force = false): ?array
     {
+        // Always serve verified result directly from database without calling Bakong API again
         if ($transaction->payment_status === 'successful') {
-            return $transaction->raw_response;
+            return [
+                'verified' => true,
+                'hash' => $transaction->bakong_hash,
+                'amount' => (float) $transaction->amount,
+                'currency' => $transaction->currency,
+                'raw' => $transaction->raw_response,
+            ];
         }
+
+        // Server-side cooldown prevents duplicate/rapid polling from burning the daily Bakong API quota
+        $cooldownKey = "bakong_verify_cooldown_{$transaction->id}";
+        if (! $force && Cache::has($cooldownKey)) {
+            return null;
+        }
+        Cache::put($cooldownKey, true, now()->addSeconds(self::VERIFY_COOLDOWN_SECONDS));
 
         $store = $transaction->store;
         $bakongAccount = $store?->bakongAccount;
@@ -56,6 +74,17 @@ class BakongVerificationService
                     ->post($url, [
                         'md5' => $transaction->qr_md5,
                     ]);
+
+                // Handle rate limit gracefully without touching stored token or connection status
+                if ($response->status() === 429) {
+                    Log::warning('Bakong Open API rate limit reached; keeping stored token intact.', [
+                        'store_id' => $transaction->store_id,
+                        'transaction_id' => $transaction->id,
+                    ]);
+                    Cache::put($cooldownKey, true, now()->addSeconds(30));
+
+                    return null;
+                }
 
                 $result = $response->json();
 

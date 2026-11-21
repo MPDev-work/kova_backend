@@ -58,9 +58,7 @@
     "paths": {
         "/admin/audit-logs": {
             "get": {
-                "tags": [
-                    "Admin - Audit logs"
-                ],
+                "tags": ["Admin - Audit logs"],
                 "summary": "AdminAuditLogController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminAuditLogController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -115,9 +113,7 @@
         },
         "/admin/bakong/accounts": {
             "get": {
-                "tags": [
-                    "Admin - Bakong"
-                ],
+                "tags": ["Admin - Bakong"],
                 "summary": "AdminBakongController@accounts",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminBakongController@accounts.",
                 "x-required-role": "Root Administrator (admin)",
@@ -172,9 +168,7 @@
         },
         "/admin/bakong/overview": {
             "get": {
-                "tags": [
-                    "Admin - Bakong"
-                ],
+                "tags": ["Admin - Bakong"],
                 "summary": "AdminBakongController@overview",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminBakongController@overview.",
                 "x-required-role": "Root Administrator (admin)",
@@ -229,9 +223,7 @@
         },
         "/admin/bakong/transactions": {
             "get": {
-                "tags": [
-                    "Admin - Bakong"
-                ],
+                "tags": ["Admin - Bakong"],
                 "summary": "AdminBakongController@transactions",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminBakongController@transactions.",
                 "x-required-role": "Root Administrator (admin)",
@@ -286,9 +278,7 @@
         },
         "/admin/brands": {
             "get": {
-                "tags": [
-                    "Admin - Brands"
-                ],
+                "tags": ["Admin - Brands"],
                 "summary": "AdminBrandController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminBrandController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -341,9 +331,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Admin - Brands"
-                ],
+                "tags": ["Admin - Brands"],
                 "summary": "AdminBrandController@store",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminBrandController@store.",
                 "x-required-role": "Root Administrator (admin)",
@@ -358,9 +346,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "name"
-                                ],
+                                "required": ["name"],
                                 "properties": {
                                     "name": {
                                         "type": "string"
@@ -430,9 +416,7 @@
         },
         "/admin/brands/{id}": {
             "put": {
-                "tags": [
-                    "Admin - Brands"
-                ],
+                "tags": ["Admin - Brands"],
                 "summary": "AdminBrandController@update",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminBrandController@update.",
                 "x-required-role": "Root Administrator (admin)",
@@ -534,9 +518,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Admin - Brands"
-                ],
+                "tags": ["Admin - Brands"],
                 "summary": "AdminBrandController@destroy",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminBrandController@destroy.",
                 "x-required-role": "Root Administrator (admin)",
@@ -611,9 +593,7 @@
         },
         "/admin/categories": {
             "get": {
-                "tags": [
-                    "Admin - Categories"
-                ],
+                "tags": ["Admin - Categories"],
                 "summary": "AdminCategoryController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminCategoryController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -666,9 +646,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Admin - Categories"
-                ],
+                "tags": ["Admin - Categories"],
                 "summary": "AdminCategoryController@store",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminCategoryController@store.",
                 "x-required-role": "Root Administrator (admin)",
@@ -683,9 +661,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "name"
-                                ],
+                                "required": ["name"],
                                 "properties": {
                                     "name": {
                                         "type": "string"
@@ -764,9 +740,7 @@
         },
         "/admin/categories/{id}": {
             "put": {
-                "tags": [
-                    "Admin - Categories"
-                ],
+                "tags": ["Admin - Categories"],
                 "summary": "AdminCategoryController@update",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminCategoryController@update.",
                 "x-required-role": "Root Administrator (admin)",
@@ -867,9 +841,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Admin - Categories"
-                ],
+                "tags": ["Admin - Categories"],
                 "summary": "AdminCategoryController@destroy",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminCategoryController@destroy.",
                 "x-required-role": "Root Administrator (admin)",
@@ -944,9 +916,7 @@
         },
         "/admin/dashboard": {
             "get": {
-                "tags": [
-                    "Admin - Dashboard"
-                ],
+                "tags": ["Admin - Dashboard"],
                 "summary": "AdminDashboardController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminDashboardController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1001,9 +971,7 @@
         },
         "/admin/disputes": {
             "get": {
-                "tags": [
-                    "Admin - Disputes"
-                ],
+                "tags": ["Admin - Disputes"],
                 "summary": "AdminDisputeController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminDisputeController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1058,9 +1026,7 @@
         },
         "/admin/disputes/{id}": {
             "get": {
-                "tags": [
-                    "Admin - Disputes"
-                ],
+                "tags": ["Admin - Disputes"],
                 "summary": "AdminDisputeController@show",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminDisputeController@show.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1135,9 +1101,7 @@
         },
         "/admin/disputes/{id}/resolve": {
             "post": {
-                "tags": [
-                    "Admin - Disputes"
-                ],
+                "tags": ["Admin - Disputes"],
                 "summary": "AdminDisputeController@resolve",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminDisputeController@resolve.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1162,10 +1126,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "status",
-                                    "admin_resolution"
-                                ],
+                                "required": ["status", "admin_resolution"],
                                 "properties": {
                                     "status": {
                                         "type": "string",
@@ -1240,9 +1201,7 @@
         },
         "/admin/settings": {
             "get": {
-                "tags": [
-                    "Admin - Settings"
-                ],
+                "tags": ["Admin - Settings"],
                 "summary": "AdminPlatformSettingController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminPlatformSettingController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1295,9 +1254,7 @@
                 }
             },
             "put": {
-                "tags": [
-                    "Admin - Settings"
-                ],
+                "tags": ["Admin - Settings"],
                 "summary": "AdminPlatformSettingController@update",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminPlatformSettingController@update.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1312,18 +1269,13 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "settings"
-                                ],
+                                "required": ["settings"],
                                 "properties": {
                                     "settings": {
                                         "type": "array",
                                         "items": {
                                             "type": "object",
-                                            "required": [
-                                                "key",
-                                                "value"
-                                            ],
+                                            "required": ["key", "value"],
                                             "properties": {
                                                 "key": {
                                                     "type": "string"
@@ -1385,9 +1337,7 @@
         },
         "/admin/store-applications": {
             "get": {
-                "tags": [
-                    "Admin - Store applications"
-                ],
+                "tags": ["Admin - Store applications"],
                 "summary": "AdminStoreApplicationController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreApplicationController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1442,9 +1392,7 @@
         },
         "/admin/store-applications/{id}": {
             "get": {
-                "tags": [
-                    "Admin - Store applications"
-                ],
+                "tags": ["Admin - Store applications"],
                 "summary": "AdminStoreApplicationController@show",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreApplicationController@show.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1519,9 +1467,7 @@
         },
         "/admin/store-applications/{id}/approve": {
             "post": {
-                "tags": [
-                    "Admin - Store applications"
-                ],
+                "tags": ["Admin - Store applications"],
                 "summary": "AdminStoreApplicationController@approve",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreApplicationController@approve.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1596,9 +1542,7 @@
         },
         "/admin/store-applications/{id}/reject": {
             "post": {
-                "tags": [
-                    "Admin - Store applications"
-                ],
+                "tags": ["Admin - Store applications"],
                 "summary": "AdminStoreApplicationController@reject",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreApplicationController@reject.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1623,9 +1567,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "rejection_reason"
-                                ],
+                                "required": ["rejection_reason"],
                                 "properties": {
                                     "rejection_reason": {
                                         "type": "string",
@@ -1692,9 +1634,7 @@
         },
         "/admin/stores": {
             "get": {
-                "tags": [
-                    "Admin - Stores"
-                ],
+                "tags": ["Admin - Stores"],
                 "summary": "AdminStoreController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1749,9 +1689,7 @@
         },
         "/admin/stores/{id}": {
             "get": {
-                "tags": [
-                    "Admin - Stores"
-                ],
+                "tags": ["Admin - Stores"],
                 "summary": "AdminStoreController@show",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreController@show.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1826,9 +1764,7 @@
         },
         "/admin/stores/{id}/commission": {
             "put": {
-                "tags": [
-                    "Admin - Stores"
-                ],
+                "tags": ["Admin - Stores"],
                 "summary": "AdminStoreController@updateCommission",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreController@updateCommission.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1921,9 +1857,7 @@
         },
         "/admin/stores/{id}/toggle-suspension": {
             "post": {
-                "tags": [
-                    "Admin - Stores"
-                ],
+                "tags": ["Admin - Stores"],
                 "summary": "AdminStoreController@toggleSuspension",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreController@toggleSuspension.",
                 "x-required-role": "Root Administrator (admin)",
@@ -1948,16 +1882,11 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "status"
-                                ],
+                                "required": ["status"],
                                 "properties": {
                                     "status": {
                                         "type": "string",
-                                        "enum": [
-                                            "approved",
-                                            "suspended"
-                                        ]
+                                        "enum": ["approved", "suspended"]
                                     },
                                     "reason": {
                                         "type": "string",
@@ -2024,9 +1953,7 @@
         },
         "/admin/stores/{id}/toggle-verification": {
             "post": {
-                "tags": [
-                    "Admin - Stores"
-                ],
+                "tags": ["Admin - Stores"],
                 "summary": "AdminStoreController@toggleVerification",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminStoreController@toggleVerification.",
                 "x-required-role": "Root Administrator (admin)",
@@ -2101,9 +2028,7 @@
         },
         "/admin/users": {
             "get": {
-                "tags": [
-                    "Admin - Users"
-                ],
+                "tags": ["Admin - Users"],
                 "summary": "AdminUserController@index",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminUserController@index.",
                 "x-required-role": "Root Administrator (admin)",
@@ -2158,9 +2083,7 @@
         },
         "/admin/users/{id}": {
             "get": {
-                "tags": [
-                    "Admin - Users"
-                ],
+                "tags": ["Admin - Users"],
                 "summary": "AdminUserController@show",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminUserController@show.",
                 "x-required-role": "Root Administrator (admin)",
@@ -2235,9 +2158,7 @@
         },
         "/admin/users/{id}/roles": {
             "put": {
-                "tags": [
-                    "Admin - Users"
-                ],
+                "tags": ["Admin - Users"],
                 "summary": "AdminUserController@updateRoles",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminUserController@updateRoles.",
                 "x-required-role": "Root Administrator (admin)",
@@ -2262,9 +2183,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "roles"
-                                ],
+                                "required": ["roles"],
                                 "properties": {
                                     "roles": {
                                         "type": "array",
@@ -2338,9 +2257,7 @@
         },
         "/admin/users/{id}/toggle-status": {
             "post": {
-                "tags": [
-                    "Admin - Users"
-                ],
+                "tags": ["Admin - Users"],
                 "summary": "AdminUserController@toggleStatus",
                 "description": "Required Role: Root Administrator (admin). Controller: App\\Http\\Controllers\\Api\\v1\\Admin\\AdminUserController@toggleStatus.",
                 "x-required-role": "Root Administrator (admin)",
@@ -2365,16 +2282,11 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "status"
-                                ],
+                                "required": ["status"],
                                 "properties": {
                                     "status": {
                                         "type": "string",
-                                        "enum": [
-                                            "active",
-                                            "suspended"
-                                        ]
+                                        "enum": ["active", "suspended"]
                                     }
                                 }
                             }
@@ -2437,9 +2349,7 @@
         },
         "/auth/email/verification-notification": {
             "post": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@resendVerification",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@resendVerification.",
                 "x-required-role": "Authenticated User (Active)",
@@ -2494,9 +2404,7 @@
         },
         "/auth/email/verify/{id}/{hash}": {
             "get": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@verifyEmail",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@verifyEmail.",
                 "x-required-role": "Authenticated User (Active)",
@@ -2579,9 +2487,7 @@
         },
         "/auth/forgot-password": {
             "post": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@forgotPassword",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@forgotPassword.",
                 "x-required-role": "Public",
@@ -2591,9 +2497,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "email"
-                                ],
+                                "required": ["email"],
                                 "properties": {
                                     "email": {
                                         "type": "string",
@@ -2630,9 +2534,7 @@
         },
         "/auth/google": {
             "post": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@googleAuth",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@googleAuth.",
                 "x-required-role": "Public",
@@ -2642,9 +2544,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "token"
-                                ],
+                                "required": ["token"],
                                 "properties": {
                                     "token": {
                                         "type": "string",
@@ -2685,9 +2585,7 @@
         },
         "/auth/login": {
             "post": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@login",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@login.",
                 "x-required-role": "Public",
@@ -2697,10 +2595,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "email",
-                                    "password"
-                                ],
+                                "required": ["email", "password"],
                                 "properties": {
                                     "email": {
                                         "type": "string",
@@ -2746,9 +2641,7 @@
         },
         "/auth/logout": {
             "post": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@logout",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@logout.",
                 "x-required-role": "Authenticated User (Active)",
@@ -2803,9 +2696,7 @@
         },
         "/auth/me": {
             "get": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@user",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@user.",
                 "x-required-role": "Authenticated User (Active)",
@@ -2860,9 +2751,7 @@
         },
         "/auth/register": {
             "post": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@register",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@register.",
                 "x-required-role": "Public",
@@ -2905,10 +2794,7 @@
                                     },
                                     "role": {
                                         "type": "string",
-                                        "enum": [
-                                            "customer",
-                                            "store_owner"
-                                        ],
+                                        "enum": ["customer", "store_owner"],
                                         "default": "customer"
                                     },
                                     "store_name": {
@@ -2952,9 +2838,7 @@
         },
         "/auth/reset-password": {
             "post": {
-                "tags": [
-                    "Authentication"
-                ],
+                "tags": ["Authentication"],
                 "summary": "AuthController@resetPassword",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\Auth\\AuthController@resetPassword.",
                 "x-required-role": "Public",
@@ -3016,9 +2900,7 @@
         },
         "/brands": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "BrandController@index",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\BrandController@index.",
                 "x-required-role": "Public",
@@ -3048,9 +2930,7 @@
         },
         "/brands/{id}": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "BrandController@show",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\BrandController@show.",
                 "x-required-role": "Public",
@@ -3100,9 +2980,7 @@
         },
         "/cart": {
             "get": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "CartController@index",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\CartController@index.",
                 "x-required-role": "Public",
@@ -3132,9 +3010,7 @@
         },
         "/cart/clear": {
             "delete": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "CartController@clear",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\CartController@clear.",
                 "x-required-role": "Public",
@@ -3164,9 +3040,7 @@
         },
         "/cart/items": {
             "post": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "CartController@addItem",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\CartController@addItem.",
                 "x-required-role": "Public",
@@ -3176,10 +3050,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "product_id",
-                                    "quantity"
-                                ],
+                                "required": ["product_id", "quantity"],
                                 "properties": {
                                     "product_id": {
                                         "type": "integer"
@@ -3228,9 +3099,7 @@
         },
         "/cart/items/{id}": {
             "put": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "CartController@updateItem",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\CartController@updateItem.",
                 "x-required-role": "Public",
@@ -3250,9 +3119,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "quantity"
-                                ],
+                                "required": ["quantity"],
                                 "properties": {
                                     "quantity": {
                                         "type": "integer",
@@ -3299,9 +3166,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "CartController@removeItem",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\CartController@removeItem.",
                 "x-required-role": "Public",
@@ -3351,9 +3216,7 @@
         },
         "/cart/sync": {
             "post": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "CartController@sync",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CartController@sync.",
                 "x-required-role": "Authenticated User (Active)",
@@ -3368,9 +3231,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "session_id"
-                                ],
+                                "required": ["session_id"],
                                 "properties": {
                                     "session_id": {
                                         "type": "string"
@@ -3426,9 +3287,7 @@
         },
         "/categories": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "CategoryController@index",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\CategoryController@index.",
                 "x-required-role": "Public",
@@ -3458,9 +3317,7 @@
         },
         "/categories/{id}": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "CategoryController@show",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\CategoryController@show.",
                 "x-required-role": "Public",
@@ -3510,9 +3367,7 @@
         },
         "/checkout": {
             "post": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "CheckoutController@checkout",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CheckoutController@checkout.",
                 "x-required-role": "Authenticated User (Active)",
@@ -3573,10 +3428,7 @@
                                     },
                                     "payment_method": {
                                         "type": "string",
-                                        "enum": [
-                                            "bakong_khqr",
-                                            "cod"
-                                        ]
+                                        "enum": ["bakong_khqr", "cod"]
                                     },
                                     "coupon_code": {
                                         "type": "string",
@@ -3646,9 +3498,7 @@
         },
         "/customer/addresses": {
             "get": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@addresses",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@addresses.",
                 "x-required-role": "Authenticated User (Active)",
@@ -3701,9 +3551,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@storeAddress",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@storeAddress.",
                 "x-required-role": "Authenticated User (Active)",
@@ -3727,11 +3575,7 @@
                                 "properties": {
                                     "type": {
                                         "type": "string",
-                                        "enum": [
-                                            "shipping",
-                                            "billing",
-                                            "both"
-                                        ]
+                                        "enum": ["shipping", "billing", "both"]
                                     },
                                     "full_name": {
                                         "type": "string"
@@ -3811,9 +3655,7 @@
         },
         "/customer/addresses/{id}": {
             "delete": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@deleteAddress",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@deleteAddress.",
                 "x-required-role": "Authenticated User (Active)",
@@ -3888,9 +3730,7 @@
         },
         "/customer/reviews": {
             "get": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@reviews",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@reviews.",
                 "x-required-role": "Authenticated User (Active)",
@@ -3945,9 +3785,7 @@
         },
         "/customer/tickets": {
             "get": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@tickets",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@tickets.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4000,9 +3838,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@createTicket",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@createTicket.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4017,10 +3853,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "subject",
-                                    "message"
-                                ],
+                                "required": ["subject", "message"],
                                 "properties": {
                                     "subject": {
                                         "type": "string",
@@ -4032,11 +3865,7 @@
                                     },
                                     "priority": {
                                         "type": "string",
-                                        "enum": [
-                                            "low",
-                                            "medium",
-                                            "high"
-                                        ]
+                                        "enum": ["low", "medium", "high"]
                                     },
                                     "store_id": {
                                         "type": "integer",
@@ -4093,9 +3922,7 @@
         },
         "/customer/tickets/{id}": {
             "get": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@showTicket",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@showTicket.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4170,9 +3997,7 @@
         },
         "/customer/tickets/{id}/reply": {
             "post": {
-                "tags": [
-                    "Customer Dashboard"
-                ],
+                "tags": ["Customer Dashboard"],
                 "summary": "CustomerDashboardController@replyTicket",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\CustomerDashboardController@replyTicket.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4197,9 +4022,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "message"
-                                ],
+                                "required": ["message"],
                                 "properties": {
                                     "message": {
                                         "type": "string"
@@ -4265,9 +4088,7 @@
         },
         "/media/upload": {
             "post": {
-                "tags": [
-                    "Cloudinary Media"
-                ],
+                "tags": ["Cloudinary Media"],
                 "summary": "MediaController@upload",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\MediaController@upload.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4363,9 +4184,7 @@
         },
         "/media/{id}": {
             "delete": {
-                "tags": [
-                    "Cloudinary Media"
-                ],
+                "tags": ["Cloudinary Media"],
                 "summary": "MediaController@destroy",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\MediaController@destroy.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4440,9 +4259,7 @@
         },
         "/orders": {
             "get": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "OrderController@index",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\OrderController@index.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4497,9 +4314,7 @@
         },
         "/orders/{id}": {
             "get": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "OrderController@show",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\OrderController@show.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4574,9 +4389,7 @@
         },
         "/orders/{id}/cancel": {
             "post": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "OrderController@cancel",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\OrderController@cancel.",
                 "x-required-role": "Authenticated User (Active)",
@@ -4667,9 +4480,7 @@
         },
         "/payments/bakong/webhook": {
             "post": {
-                "tags": [
-                    "Bakong Payments"
-                ],
+                "tags": ["Bakong Payments"],
                 "summary": "BakongPaymentController@webhook",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\BakongPaymentController@webhook.",
                 "x-required-role": "Public",
@@ -4679,9 +4490,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "md5"
-                                ],
+                                "required": ["md5"],
                                 "properties": {
                                     "md5": {
                                         "type": "string",
@@ -4718,9 +4527,7 @@
         },
         "/payments/bakong/{billNumber}/status": {
             "get": {
-                "tags": [
-                    "Bakong Payments"
-                ],
+                "tags": ["Bakong Payments"],
                 "summary": "BakongPaymentController@checkStatus",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\BakongPaymentController@checkStatus.",
                 "x-required-role": "Public",
@@ -4770,9 +4577,7 @@
         },
         "/products": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "ProductController@index",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\ProductController@index.",
                 "x-required-role": "Public",
@@ -4802,9 +4607,7 @@
         },
         "/products/{id}": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "ProductController@show",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\ProductController@show.",
                 "x-required-role": "Public",
@@ -4854,9 +4657,7 @@
         },
         "/products/{id}/related": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "ProductController@related",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\ProductController@related.",
                 "x-required-role": "Public",
@@ -4906,9 +4707,7 @@
         },
         "/promotions/validate": {
             "post": {
-                "tags": [
-                    "Shipping, Promotions & Reviews"
-                ],
+                "tags": ["Shipping, Promotions & Reviews"],
                 "summary": "PromotionController@validateCoupon",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\PromotionController@validateCoupon.",
                 "x-required-role": "Public",
@@ -4918,9 +4717,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "code"
-                                ],
+                                "required": ["code"],
                                 "properties": {
                                     "code": {
                                         "type": "string"
@@ -4962,9 +4759,7 @@
         },
         "/reports/sales": {
             "get": {
-                "tags": [
-                    "Reports"
-                ],
+                "tags": ["Reports"],
                 "summary": "ReportsController@sales",
                 "description": "Required Role: Root Administrator or Approved Store Owner. Controller: App\\Http\\Controllers\\Api\\v1\\ReportsController@sales.",
                 "x-required-role": "Root Administrator or Approved Store Owner",
@@ -5019,9 +4814,7 @@
         },
         "/reviews": {
             "post": {
-                "tags": [
-                    "Shipping, Promotions & Reviews"
-                ],
+                "tags": ["Shipping, Promotions & Reviews"],
                 "summary": "ReviewController@store",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\ReviewController@store.",
                 "x-required-role": "Authenticated User (Active)",
@@ -5036,11 +4829,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "product_id",
-                                    "rating",
-                                    "comment"
-                                ],
+                                "required": ["product_id", "rating", "comment"],
                                 "properties": {
                                     "product_id": {
                                         "type": "integer"
@@ -5117,9 +4906,7 @@
         },
         "/reviews/products/{productId}": {
             "get": {
-                "tags": [
-                    "Shipping, Promotions & Reviews"
-                ],
+                "tags": ["Shipping, Promotions & Reviews"],
                 "summary": "ReviewController@productReviews",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\ReviewController@productReviews.",
                 "x-required-role": "Public",
@@ -5169,9 +4956,7 @@
         },
         "/settings": {
             "get": {
-                "tags": [
-                    "Settings"
-                ],
+                "tags": ["Settings"],
                 "summary": "SettingsController@index",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\SettingsController@index.",
                 "x-required-role": "Public",
@@ -5201,9 +4986,7 @@
         },
         "/shipping/provinces": {
             "get": {
-                "tags": [
-                    "Shipping, Promotions & Reviews"
-                ],
+                "tags": ["Shipping, Promotions & Reviews"],
                 "summary": "ShippingController@provinces",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\ShippingController@provinces.",
                 "x-required-role": "Public",
@@ -5233,9 +5016,7 @@
         },
         "/shipping/stores/{storeId}/methods": {
             "get": {
-                "tags": [
-                    "Shipping, Promotions & Reviews"
-                ],
+                "tags": ["Shipping, Promotions & Reviews"],
                 "summary": "ShippingController@storeMethods",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\ShippingController@storeMethods.",
                 "x-required-role": "Public",
@@ -5285,9 +5066,7 @@
         },
         "/store-applications/apply": {
             "post": {
-                "tags": [
-                    "Store applications"
-                ],
+                "tags": ["Store applications"],
                 "summary": "StoreApplicationController@apply",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\StoreApplicationController@apply.",
                 "x-required-role": "Authenticated User (Active)",
@@ -5394,9 +5173,7 @@
         },
         "/store-applications/my": {
             "get": {
-                "tags": [
-                    "Store applications"
-                ],
+                "tags": ["Store applications"],
                 "summary": "StoreApplicationController@myApplication",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\StoreApplicationController@myApplication.",
                 "x-required-role": "Authenticated User (Active)",
@@ -5451,9 +5228,7 @@
         },
         "/store-owner/bakong/connect": {
             "post": {
-                "tags": [
-                    "Store Owner - Bakong"
-                ],
+                "tags": ["Store Owner - Bakong"],
                 "summary": "StoreBakongController@connect",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreBakongController@connect.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5554,9 +5329,7 @@
         },
         "/store-owner/bakong/disconnect": {
             "post": {
-                "tags": [
-                    "Store Owner - Bakong"
-                ],
+                "tags": ["Store Owner - Bakong"],
                 "summary": "StoreBakongController@disconnect",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreBakongController@disconnect.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5611,9 +5384,7 @@
         },
         "/store-owner/bakong/health": {
             "get": {
-                "tags": [
-                    "Store Owner - Bakong"
-                ],
+                "tags": ["Store Owner - Bakong"],
                 "summary": "StoreBakongController@healthCheck",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreBakongController@healthCheck.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5668,9 +5439,7 @@
         },
         "/store-owner/bakong/renew-token": {
             "post": {
-                "tags": [
-                    "Store Owner - Bakong"
-                ],
+                "tags": ["Store Owner - Bakong"],
                 "summary": "StoreBakongController@renewToken",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreBakongController@renewToken.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5725,9 +5494,7 @@
         },
         "/store-owner/bakong/status": {
             "get": {
-                "tags": [
-                    "Store Owner - Bakong"
-                ],
+                "tags": ["Store Owner - Bakong"],
                 "summary": "StoreBakongController@status",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreBakongController@status.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5782,9 +5549,7 @@
         },
         "/store-owner/bakong/toggle": {
             "post": {
-                "tags": [
-                    "Store Owner - Bakong"
-                ],
+                "tags": ["Store Owner - Bakong"],
                 "summary": "StoreBakongController@toggleStatus",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreBakongController@toggleStatus.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5799,9 +5564,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "enabled"
-                                ],
+                                "required": ["enabled"],
                                 "properties": {
                                     "enabled": {
                                         "type": "boolean"
@@ -5857,9 +5620,7 @@
         },
         "/store-owner/bakong/transactions": {
             "get": {
-                "tags": [
-                    "Store Owner - Bakong"
-                ],
+                "tags": ["Store Owner - Bakong"],
                 "summary": "StoreBakongController@transactions",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreBakongController@transactions.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5914,9 +5675,7 @@
         },
         "/store-owner/branding": {
             "post": {
-                "tags": [
-                    "Store Owner - Branding"
-                ],
+                "tags": ["Store Owner - Branding"],
                 "summary": "StoreProfileController@updateBranding",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProfileController@updateBranding.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -5993,9 +5752,7 @@
         },
         "/store-owner/dashboard": {
             "get": {
-                "tags": [
-                    "Store Owner - Dashboard"
-                ],
+                "tags": ["Store Owner - Dashboard"],
                 "summary": "StoreAnalyticsController@dashboard",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreAnalyticsController@dashboard.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6050,9 +5807,7 @@
         },
         "/store-owner/inventory/adjust": {
             "post": {
-                "tags": [
-                    "Store Owner - Inventory"
-                ],
+                "tags": ["Store Owner - Inventory"],
                 "summary": "StoreInventoryController@adjustStock",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreInventoryController@adjustStock.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6086,10 +5841,7 @@
                                     },
                                     "type": {
                                         "type": "string",
-                                        "enum": [
-                                            "restock",
-                                            "adjustment"
-                                        ]
+                                        "enum": ["restock", "adjustment"]
                                     },
                                     "notes": {
                                         "type": "string",
@@ -6146,9 +5898,7 @@
         },
         "/store-owner/inventory/movements": {
             "get": {
-                "tags": [
-                    "Store Owner - Inventory"
-                ],
+                "tags": ["Store Owner - Inventory"],
                 "summary": "StoreInventoryController@movements",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreInventoryController@movements.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6203,9 +5953,7 @@
         },
         "/store-owner/orders": {
             "get": {
-                "tags": [
-                    "Store Owner - Orders"
-                ],
+                "tags": ["Store Owner - Orders"],
                 "summary": "StoreOrderController@index",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreOrderController@index.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6260,9 +6008,7 @@
         },
         "/store-owner/orders/{id}": {
             "get": {
-                "tags": [
-                    "Store Owner - Orders"
-                ],
+                "tags": ["Store Owner - Orders"],
                 "summary": "StoreOrderController@show",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreOrderController@show.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6337,9 +6083,7 @@
         },
         "/store-owner/orders/{id}/status": {
             "put": {
-                "tags": [
-                    "Store Owner - Orders"
-                ],
+                "tags": ["Store Owner - Orders"],
                 "summary": "StoreOrderController@updateStatus",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreOrderController@updateStatus.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6364,9 +6108,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "status"
-                                ],
+                                "required": ["status"],
                                 "properties": {
                                     "status": {
                                         "type": "string",
@@ -6451,9 +6193,7 @@
         },
         "/store-owner/payouts": {
             "get": {
-                "tags": [
-                    "Store Owner - Payouts"
-                ],
+                "tags": ["Store Owner - Payouts"],
                 "summary": "StorePayoutController@index",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StorePayoutController@index.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6506,9 +6246,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Store Owner - Payouts"
-                ],
+                "tags": ["Store Owner - Payouts"],
                 "summary": "StorePayoutController@requestPayout",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StorePayoutController@requestPayout.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6523,9 +6261,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "amount"
-                                ],
+                                "required": ["amount"],
                                 "properties": {
                                     "amount": {
                                         "type": "number",
@@ -6533,10 +6269,7 @@
                                     },
                                     "payout_method": {
                                         "type": "string",
-                                        "enum": [
-                                            "bakong",
-                                            "bank_transfer"
-                                        ]
+                                        "enum": ["bakong", "bank_transfer"]
                                     },
                                     "payout_details": {
                                         "type": "object"
@@ -6592,9 +6325,7 @@
         },
         "/store-owner/products": {
             "get": {
-                "tags": [
-                    "Store Owner - Products"
-                ],
+                "tags": ["Store Owner - Products"],
                 "summary": "StoreProductController@index",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProductController@index.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6647,9 +6378,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Store Owner - Products"
-                ],
+                "tags": ["Store Owner - Products"],
                 "summary": "StoreProductController@store",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProductController@store.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6782,9 +6511,7 @@
         },
         "/store-owner/products/{id}": {
             "get": {
-                "tags": [
-                    "Store Owner - Products"
-                ],
+                "tags": ["Store Owner - Products"],
                 "summary": "StoreProductController@show",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProductController@show.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6857,9 +6584,7 @@
                 }
             },
             "put": {
-                "tags": [
-                    "Store Owner - Products"
-                ],
+                "tags": ["Store Owner - Products"],
                 "summary": "StoreProductController@update",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProductController@update.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -6971,9 +6696,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Store Owner - Products"
-                ],
+                "tags": ["Store Owner - Products"],
                 "summary": "StoreProductController@destroy",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProductController@destroy.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7048,9 +6771,7 @@
         },
         "/store-owner/profile": {
             "get": {
-                "tags": [
-                    "Store Owner - Profile"
-                ],
+                "tags": ["Store Owner - Profile"],
                 "summary": "StoreProfileController@show",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProfileController@show.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7103,9 +6824,7 @@
                 }
             },
             "put": {
-                "tags": [
-                    "Store Owner - Profile"
-                ],
+                "tags": ["Store Owner - Profile"],
                 "summary": "StoreProfileController@update",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProfileController@update.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7204,9 +6923,7 @@
         },
         "/store-owner/promotions": {
             "get": {
-                "tags": [
-                    "Store Owner - Promotions"
-                ],
+                "tags": ["Store Owner - Promotions"],
                 "summary": "StorePromotionController@index",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StorePromotionController@index.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7259,9 +6976,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Store Owner - Promotions"
-                ],
+                "tags": ["Store Owner - Promotions"],
                 "summary": "StorePromotionController@store",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StorePromotionController@store.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7382,9 +7097,7 @@
         },
         "/store-owner/promotions/{id}": {
             "put": {
-                "tags": [
-                    "Store Owner - Promotions"
-                ],
+                "tags": ["Store Owner - Promotions"],
                 "summary": "StorePromotionController@update",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StorePromotionController@update.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7503,9 +7216,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Store Owner - Promotions"
-                ],
+                "tags": ["Store Owner - Promotions"],
                 "summary": "StorePromotionController@destroy",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StorePromotionController@destroy.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7580,9 +7291,7 @@
         },
         "/store-owner/settings": {
             "put": {
-                "tags": [
-                    "Store Owner - Settings"
-                ],
+                "tags": ["Store Owner - Settings"],
                 "summary": "StoreProfileController@updateSettings",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreProfileController@updateSettings.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7597,9 +7306,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "settings"
-                                ],
+                                "required": ["settings"],
                                 "properties": {
                                     "settings": {
                                         "type": "object",
@@ -7658,9 +7365,7 @@
         },
         "/store-owner/shipping": {
             "get": {
-                "tags": [
-                    "Store Owner - Shipping"
-                ],
+                "tags": ["Store Owner - Shipping"],
                 "summary": "StoreShippingController@index",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreShippingController@index.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7713,9 +7418,7 @@
                 }
             },
             "post": {
-                "tags": [
-                    "Store Owner - Shipping"
-                ],
+                "tags": ["Store Owner - Shipping"],
                 "summary": "StoreShippingController@store",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreShippingController@store.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7823,9 +7526,7 @@
         },
         "/store-owner/shipping/{id}": {
             "put": {
-                "tags": [
-                    "Store Owner - Shipping"
-                ],
+                "tags": ["Store Owner - Shipping"],
                 "summary": "StoreShippingController@update",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreShippingController@update.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -7937,9 +7638,7 @@
                 }
             },
             "delete": {
-                "tags": [
-                    "Store Owner - Shipping"
-                ],
+                "tags": ["Store Owner - Shipping"],
                 "summary": "StoreShippingController@destroy",
                 "description": "Required Role: Approved Store Owner (store_owner, Tenant Isolated). Controller: App\\Http\\Controllers\\Api\\v1\\StoreOwner\\StoreShippingController@destroy.",
                 "x-required-role": "Approved Store Owner (store_owner, Tenant Isolated)",
@@ -8014,9 +7713,7 @@
         },
         "/stores": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "StoreController@index",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\StoreController@index.",
                 "x-required-role": "Public",
@@ -8046,9 +7743,7 @@
         },
         "/stores/{id}": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "StoreController@show",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\StoreController@show.",
                 "x-required-role": "Public",
@@ -8098,9 +7793,7 @@
         },
         "/stores/{id}/products": {
             "get": {
-                "tags": [
-                    "Public Catalog"
-                ],
+                "tags": ["Public Catalog"],
                 "summary": "StoreController@products",
                 "description": "Required Role: Public. Controller: App\\Http\\Controllers\\Api\\v1\\StoreController@products.",
                 "x-required-role": "Public",
@@ -8150,9 +7843,7 @@
         },
         "/users/avatar": {
             "post": {
-                "tags": [
-                    "User Account"
-                ],
+                "tags": ["User Account"],
                 "summary": "UserController@updateAvatar",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\UserController@updateAvatar.",
                 "x-required-role": "Authenticated User (Active)",
@@ -8167,9 +7858,7 @@
                         "multipart/form-data": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "avatar"
-                                ],
+                                "required": ["avatar"],
                                 "properties": {
                                     "avatar": {
                                         "type": "string",
@@ -8227,9 +7916,7 @@
         },
         "/users/change-password": {
             "post": {
-                "tags": [
-                    "User Account"
-                ],
+                "tags": ["User Account"],
                 "summary": "UserController@changePassword",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\UserController@changePassword.",
                 "x-required-role": "Authenticated User (Active)",
@@ -8311,9 +7998,7 @@
         },
         "/users/delete-account": {
             "delete": {
-                "tags": [
-                    "User Account"
-                ],
+                "tags": ["User Account"],
                 "summary": "UserController@deleteAccount",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\UserController@deleteAccount.",
                 "x-required-role": "Authenticated User (Active)",
@@ -8368,9 +8053,7 @@
         },
         "/users/profile": {
             "get": {
-                "tags": [
-                    "User Account"
-                ],
+                "tags": ["User Account"],
                 "summary": "UserController@profile",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\UserController@profile.",
                 "x-required-role": "Authenticated User (Active)",
@@ -8423,9 +8106,7 @@
                 }
             },
             "put": {
-                "tags": [
-                    "User Account"
-                ],
+                "tags": ["User Account"],
                 "summary": "UserController@updateProfile",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\UserController@updateProfile.",
                 "x-required-role": "Authenticated User (Active)",
@@ -8501,9 +8182,7 @@
         },
         "/wishlist": {
             "get": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "WishlistController@index",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\WishlistController@index.",
                 "x-required-role": "Authenticated User (Active)",
@@ -8558,9 +8237,7 @@
         },
         "/wishlist/toggle": {
             "post": {
-                "tags": [
-                    "Cart, Checkout & Orders"
-                ],
+                "tags": ["Cart, Checkout & Orders"],
                 "summary": "WishlistController@toggle",
                 "description": "Required Role: Authenticated User (Active). Controller: App\\Http\\Controllers\\Api\\v1\\WishlistController@toggle.",
                 "x-required-role": "Authenticated User (Active)",
@@ -8575,9 +8252,7 @@
                         "application/json": {
                             "schema": {
                                 "type": "object",
-                                "required": [
-                                    "product_id"
-                                ],
+                                "required": ["product_id"],
                                 "properties": {
                                     "product_id": {
                                         "type": "integer"

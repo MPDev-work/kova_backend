@@ -42,6 +42,13 @@ class StoreShippingController extends Controller
             'rates.*.rate' => ['required', 'numeric', 'min:0'],
         ]);
 
+        if ($validated['calculation_type'] === 'free') {
+            $validated['base_cost'] = 0;
+            $validated['free_shipping_threshold'] = null;
+        } elseif (isset($validated['free_shipping_threshold']) && (float) $validated['free_shipping_threshold'] <= 0) {
+            $validated['free_shipping_threshold'] = null;
+        }
+
         $store = $request->user()->store;
 
         $method = ShippingMethod::create(array_merge($validated, [
@@ -81,6 +88,14 @@ class StoreShippingController extends Controller
             'estimated_delivery_days' => ['nullable', 'string', 'max:50'],
             'is_active' => ['nullable', 'boolean'],
         ]);
+
+        $effectiveType = $validated['calculation_type'] ?? $method->calculation_type;
+        if ($effectiveType === 'free') {
+            $validated['base_cost'] = 0;
+            $validated['free_shipping_threshold'] = null;
+        } elseif (array_key_exists('free_shipping_threshold', $validated) && ($validated['free_shipping_threshold'] === null || (float) $validated['free_shipping_threshold'] <= 0)) {
+            $validated['free_shipping_threshold'] = null;
+        }
 
         $method->update($validated);
 

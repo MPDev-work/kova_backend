@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
 use App\Models\BakongTransaction;
+use App\Models\OrderStatusHistory;
 use App\Services\Bakong\BakongTransactionService;
 use App\Services\Bakong\BakongVerificationService;
 use Illuminate\Http\JsonResponse;
@@ -38,9 +39,26 @@ class BakongPaymentController extends Controller
             ], 'Payment already verified and paid.');
         }
 
+        // If already expired in DB, return awaiting-payment timeout state with 0 external Bakong API calls.
+        if ($transaction->payment_status === 'expired') {
+            return $this->errorResponse('Payment timed out. Your order is saved as awaiting payment.', [
+                'payment_status' => 'expired',
+                'order_status' => $transaction->parentOrder?->status ?? 'pending',
+                'order_payment_status' => $transaction->parentOrder?->payment_status ?? 'pending',
+            ], 410);
+        }
+
+        if ($transaction->payment_status === 'failed') {
+            return $this->errorResponse('This payment request was cancelled.', [
+                'payment_status' => 'failed',
+                'order_status' => $transaction->parentOrder?->status ?? 'cancelled',
+            ], 410);
+        }
+
         // Always perform live verification against Bakong Open API BEFORE marking expired
         // so payments completed right near the countdown timer still confirm cleanly.
-        $verification = $this->verificationService->verifyTransaction($transaction);
+        $isPastExpiry = $transaction->expires_at && now()->gt($transaction->expires_at);
+        $verification = $this->verificationService->verifyTransaction($transaction, $isPastExpiry);
 
         if ($verification && ! empty($verification['verified'])) {
             $this->transactionService->markAsSuccessful($transaction, $verification);
@@ -56,12 +74,38 @@ class BakongPaymentController extends Controller
             ], 'Payment verified successfully.');
         }
 
-        // If still unpaid and past expiration, mark expired
+        // If still unpaid and past expiration, mark QR expired and keep the order as awaiting payment (pending)
         if ($transaction->expires_at && now()->gt($transaction->expires_at)) {
             $transaction->update(['payment_status' => 'expired']);
 
-            return $this->errorResponse('Payment request has expired. Please initiate checkout again.', [
+            if ($transaction->childOrder && $transaction->childOrder->payment_status !== 'paid' && $transaction->childOrder->status !== 'cancelled') {
+                $transaction->childOrder->update([
+                    'status' => 'pending',
+                    'payment_status' => 'pending',
+                ]);
+                OrderStatusHistory::create([
+                    'order_id' => $transaction->childOrder->id,
+                    'status' => 'pending',
+                    'notes' => "KHQR ({$transaction->bill_number}) timed out. Order remains awaiting payment.",
+                ]);
+            }
+
+            if ($transaction->parentOrder && $transaction->parentOrder->payment_status !== 'paid' && $transaction->parentOrder->status !== 'cancelled') {
+                $transaction->parentOrder->update([
+                    'status' => 'pending',
+                    'payment_status' => 'pending',
+                ]);
+                OrderStatusHistory::create([
+                    'order_id' => $transaction->parentOrder->id,
+                    'status' => 'pending',
+                    'notes' => 'Payment timed out. Order saved as awaiting payment.',
+                ]);
+            }
+
+            return $this->errorResponse('Payment timed out. Your order is saved as awaiting payment.', [
                 'payment_status' => 'expired',
+                'order_status' => 'pending',
+                'order_payment_status' => 'pending',
             ], 410);
         }
 

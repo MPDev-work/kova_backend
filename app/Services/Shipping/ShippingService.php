@@ -50,8 +50,12 @@ class ShippingService
             ];
         }
 
-        // Check if subtotal qualifies for free shipping
-        if ($method->free_shipping_threshold !== null && $subtotal >= (float) $method->free_shipping_threshold) {
+        // Check if subtotal qualifies for free shipping (only when threshold > 0)
+        if (
+            $method->free_shipping_threshold !== null
+            && (float) $method->free_shipping_threshold > 0
+            && $subtotal >= (float) $method->free_shipping_threshold
+        ) {
             return [
                 'shipping_method_id' => $method->id,
                 'shipping_method_name' => $method->name.' (Free Shipping)',
@@ -62,9 +66,9 @@ class ShippingService
 
         $baseCost = (float) $method->base_cost;
 
-        // Check region-specific rate override
+        // Check region-specific rate override (case-insensitive province match)
         $regionRate = ShippingRate::where('shipping_method_id', $method->id)
-            ->where('province', $province)
+            ->whereRaw('LOWER(province) = ?', [strtolower(trim($province))])
             ->where('is_active', true)
             ->first();
 

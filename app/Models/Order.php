@@ -87,7 +87,7 @@ class Order extends Model
 
     public function bakongTransaction(): HasOne
     {
-        return $this->hasOne(BakongTransaction::class, 'child_order_id');
+        return $this->hasOne(BakongTransaction::class, 'child_order_id')->latestOfMany();
     }
 
     public function bakongTransactions(): HasMany

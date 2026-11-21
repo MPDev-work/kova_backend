@@ -16,7 +16,14 @@ class ProductController extends Controller
     {
         $query = Product::published()
             ->whereHas('store', fn ($q) => $q->where('status', 'approved'))
-            ->with(['primaryImage', 'images', 'variants', 'store', 'category', 'brand'])
+            ->with([
+                'primaryImage',
+                'images',
+                'variants',
+                'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
+                'category',
+                'brand',
+            ])
             ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
             ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating');
 
@@ -75,6 +82,24 @@ class ProductController extends Controller
             $query->where('is_featured', true);
         }
 
+        // Free delivery only (product-level free_shipping OR store free/threshold delivery)
+        if ($request->boolean('free_shipping')) {
+            $query->where(function ($q) {
+                $q->where('free_shipping', true)
+                    ->orWhereHas('store.shippingMethods', function ($sq) {
+                        $sq->where('is_active', true)
+                            ->where(function ($mq) {
+                                $mq->where('calculation_type', 'free')
+                                    ->orWhere(function ($tq) {
+                                        $tq->whereNotNull('free_shipping_threshold')
+                                            ->where('free_shipping_threshold', '>', 0)
+                                            ->whereRaw('COALESCE(NULLIF(products.discount_price, 0), products.regular_price) >= shipping_methods.free_shipping_threshold');
+                                    });
+                            });
+                    });
+            });
+        }
+
         // In-stock only
         if ($request->boolean('in_stock')) {
             $query->where('stock_quantity', '>', 0);
@@ -117,7 +142,7 @@ class ProductController extends Controller
                 'images',
                 'attributes',
                 'variants',
-                'store',
+                'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
                 'category',
                 'subcategory',
                 'brand',
@@ -137,11 +162,25 @@ class ProductController extends Controller
             ->whereHas('store', fn ($q) => $q->where('status', 'approved'))
             ->findOrFail($id);
 
-        $related = Product::published()
+        $relatedQuery = Product::published()
             ->whereHas('store', fn ($q) => $q->where('status', 'approved'))
-            ->where('id', '!=', $product->id)
-            ->where('category_id', $product->category_id)
-            ->with(['primaryImage', 'images', 'variants', 'store', 'category', 'brand'])
+            ->where('id', '!=', $product->id);
+
+        if ($product->category_id) {
+            $relatedQuery->where('category_id', $product->category_id);
+        } else {
+            $relatedQuery->where('store_id', $product->store_id);
+        }
+
+        $related = $relatedQuery
+            ->with([
+                'primaryImage',
+                'images',
+                'variants',
+                'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
+                'category',
+                'brand',
+            ])
             ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
             ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating')
             ->limit(min((int) $request->input('limit', 8), 20))

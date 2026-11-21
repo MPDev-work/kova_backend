@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
 use App\Models\Order;
+use App\Services\Bakong\BakongKhqrService;
+use App\Services\Cart\CartService;
 use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -11,7 +13,9 @@ use Illuminate\Http\Request;
 class OrderController extends Controller
 {
     public function __construct(
-        protected OrderService $orderService
+        protected OrderService $orderService,
+        protected CartService $cartService,
+        protected BakongKhqrService $khqrService
     ) {}
 
     /**
@@ -53,7 +57,7 @@ class OrderController extends Controller
     }
 
     /**
-     * Cancel an order if it is still pending.
+     * Cancel an order if it is still pending (optionally restoring items back to cart).
      */
     public function cancel(int $id, Request $request): JsonResponse
     {
@@ -65,8 +69,59 @@ class OrderController extends Controller
         }
 
         $reason = $request->input('reason', 'Cancelled by customer');
-        $this->orderService->cancelOrder($order, $reason, $user);
+        $restoreToCart = $request->boolean('restore_to_cart', false);
 
-        return $this->successResponse(null, 'Order cancelled successfully and inventory restored.');
+        $this->orderService->cancelOrder($order, $reason, $user, $restoreToCart);
+
+        $responseData = null;
+        if ($restoreToCart) {
+            $cart = $this->cartService->getOrCreateCart($user);
+            $responseData = [
+                'cart' => $this->cartService->getCartSummary($cart),
+            ];
+        }
+
+        return $this->successResponse(
+            $responseData,
+            $restoreToCart
+                ? 'Payment cancelled and items moved back to your cart.'
+                : 'Order cancelled successfully and inventory restored.'
+        );
+    }
+
+    /**
+     * Retrieve active KHQR codes for an awaiting-payment order (or regenerate if timed out).
+     */
+    public function khqr(string $orderNumberOrId, Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $order = Order::where('user_id', $user->id)
+            ->parents()
+            ->where(function ($q) use ($orderNumberOrId) {
+                $q->where('order_number', $orderNumberOrId)->orWhere('id', $orderNumberOrId);
+            })
+            ->with(['children.store.bakongAccount', 'children.items.product.primaryImage', 'children.bakongTransaction'])
+            ->firstOrFail();
+
+        if ($order->status === 'cancelled') {
+            return $this->errorResponse('This order has been cancelled.', null, 422);
+        }
+
+        if ($order->payment_status === 'paid') {
+            return $this->errorResponse('This order has already been paid.', null, 422);
+        }
+
+        $forceRefresh = $request->boolean('refresh', false);
+
+        foreach ($order->children as $child) {
+            if ($child->payment_status !== 'paid' && $child->status !== 'cancelled') {
+                $this->khqrService->generateForChildOrder($child, $order, $forceRefresh);
+            }
+        }
+
+        $order->load(['children.store', 'children.items.product.primaryImage', 'children.bakongTransaction']);
+
+        return $this->successResponse($order, 'KHQR ready for payment.');
     }
 }

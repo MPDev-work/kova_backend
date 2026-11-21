@@ -164,6 +164,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/', [OrderController::class, 'index']);
             Route::get('{id}', [OrderController::class, 'show']);
             Route::post('{id}/cancel', [OrderController::class, 'cancel']);
+            Route::post('{id}/khqr', [OrderController::class, 'khqr']);
         });
 
         // Media Upload & Deletion (Centralized Cloudinary)

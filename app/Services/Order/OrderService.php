@@ -2,6 +2,7 @@
 
 namespace App\Services\Order;
 
+use App\Models\BakongTransaction;
 use App\Models\Cart;
 use App\Models\CartItem;
 use App\Models\InventoryMovement;
@@ -187,7 +188,10 @@ class OrderService
                     ];
                 }
 
-                // 2. Calculate store shipping
+                // 2. Calculate store shipping (waived if every product in this store package has free_shipping enabled)
+                $allItemsFreeShipping = count($processedItems) > 0
+                    && collect($processedItems)->every(fn ($pItem) => (bool) $pItem['product']->free_shipping);
+
                 $shippingMethodId = $shippingMethodPreferences[$store->id] ?? null;
                 $shippingInfo = $this->shippingService->calculateStoreShipping(
                     $store,
@@ -197,7 +201,14 @@ class OrderService
                     $totalWeight
                 );
 
-                $childShippingAmount = (float) $shippingInfo['shipping_fee'];
+                if ($allItemsFreeShipping) {
+                    $childShippingAmount = 0.00;
+                    if (! str_contains(strtolower((string) $shippingInfo['shipping_method_name']), 'free')) {
+                        $shippingInfo['shipping_method_name'] = trim((string) $shippingInfo['shipping_method_name']).' (Free Shipping)';
+                    }
+                } else {
+                    $childShippingAmount = (float) $shippingInfo['shipping_fee'];
+                }
 
                 // 3. Calculate store discount if coupon applicable
                 $childDiscountAmount = 0.00;
@@ -350,20 +361,30 @@ class OrderService
     }
 
     /**
-     * Cancel an order and restore inventory.
+     * Cancel an order, invalidate pending Bakong KHQR transactions, restore inventory,
+     * and optionally move items back into the customer's cart.
      */
-    public function cancelOrder(Order $order, ?string $reason = null, ?User $user = null): bool
-    {
+    public function cancelOrder(
+        Order $order,
+        ?string $reason = null,
+        ?User $user = null,
+        bool $restoreToCart = false
+    ): bool {
         if ($order->status === 'cancelled') {
             return false;
         }
 
-        return DB::transaction(function () use ($order, $reason, $user) {
+        return DB::transaction(function () use ($order, $reason, $user, $restoreToCart) {
+            $order->loadMissing(['children.items', 'items']);
             $ordersToCancel = $order->isParent() ? $order->children : collect([$order]);
+            $customerId = $user?->id ?? $order->user_id;
+            $cart = ($restoreToCart && $customerId)
+                ? Cart::firstOrCreate(['user_id' => $customerId])
+                : null;
 
             foreach ($ordersToCancel as $child) {
                 if ($child->status !== 'cancelled') {
-                    // Restore inventory
+                    // Restore inventory & optionally move items back to customer's cart
                     foreach ($child->items as $item) {
                         if ($item->product_id) {
                             Product::where('id', $item->product_id)->increment('stock_quantity', $item->quantity);
@@ -382,10 +403,47 @@ class OrderService
                             'reference_id' => $child->id,
                             'notes' => "Restocked due to order #{$child->order_number} cancellation",
                         ]);
+
+                        if ($cart && $item->product_id) {
+                            $product = Product::find($item->product_id);
+                            $variant = $item->product_variant_id
+                                ? ProductVariant::where('product_id', $item->product_id)->find($item->product_variant_id)
+                                : null;
+
+                            if ($product && $product->status === 'published') {
+                                $maxStock = $variant ? (int) $variant->stock_quantity : (int) $product->stock_quantity;
+                                if ($maxStock > 0) {
+                                    $existingCartItem = CartItem::where('cart_id', $cart->id)
+                                        ->where('product_id', $product->id)
+                                        ->where('product_variant_id', $variant?->id)
+                                        ->first();
+
+                                    if ($existingCartItem) {
+                                        $existingCartItem->update([
+                                            'quantity' => min($existingCartItem->quantity + $item->quantity, $maxStock),
+                                        ]);
+                                    } else {
+                                        CartItem::create([
+                                            'cart_id' => $cart->id,
+                                            'store_id' => $product->store_id,
+                                            'product_id' => $product->id,
+                                            'product_variant_id' => $variant?->id,
+                                            'quantity' => min($item->quantity, $maxStock),
+                                        ]);
+                                    }
+                                }
+                            }
+                        }
                     }
+
+                    // Invalidate any pending Bakong KHQR transactions for this child order
+                    BakongTransaction::where('child_order_id', $child->id)
+                        ->where('payment_status', 'pending')
+                        ->update(['payment_status' => 'failed']);
 
                     $child->update([
                         'status' => 'cancelled',
+                        'payment_status' => $child->payment_status === 'pending' ? 'failed' : $child->payment_status,
                         'cancelled_at' => now(),
                     ]);
 
@@ -399,8 +457,22 @@ class OrderService
             }
 
             if ($order->isParent()) {
+                // Reverse promotion usage if a coupon was applied to this cancelled checkout
+                $usages = PromotionUsage::where('order_id', $order->id)->get();
+                foreach ($usages as $usage) {
+                    Promotion::where('id', $usage->promotion_id)
+                        ->where('total_used', '>', 0)
+                        ->decrement('total_used');
+                    $usage->delete();
+                }
+
+                BakongTransaction::where('parent_order_id', $order->id)
+                    ->where('payment_status', 'pending')
+                    ->update(['payment_status' => 'failed']);
+
                 $order->update([
                     'status' => 'cancelled',
+                    'payment_status' => $order->payment_status === 'pending' ? 'failed' : $order->payment_status,
                     'cancelled_at' => now(),
                 ]);
 

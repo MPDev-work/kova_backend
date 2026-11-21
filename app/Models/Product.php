@@ -13,6 +13,8 @@ class Product extends Model
 {
     use HasFactory, SoftDeletes;
 
+    protected $appends = ['has_free_delivery'];
+
     protected $fillable = [
         'store_id',
         'category_id',
@@ -31,6 +33,7 @@ class Product extends Model
         'dimensions',
         'status',
         'is_featured',
+        'free_shipping',
         'video_url',
         'specifications',
         'seo_title',
@@ -49,6 +52,7 @@ class Product extends Model
             'dimensions' => 'array',
             'specifications' => 'array',
             'is_featured' => 'boolean',
+            'free_shipping' => 'boolean',
         ];
     }
 
@@ -112,6 +116,38 @@ class Product extends Model
         }
 
         return (float) $this->regular_price;
+    }
+
+    public function getHasFreeDeliveryAttribute(): bool
+    {
+        if ((bool) $this->free_shipping) {
+            return true;
+        }
+
+        if (
+            $this->relationLoaded('store')
+            && $this->store
+            && $this->store->relationLoaded('shippingMethods')
+        ) {
+            $effectivePrice = $this->effective_price;
+            foreach ($this->store->shippingMethods as $method) {
+                if (! $method->is_active) {
+                    continue;
+                }
+                if ($method->calculation_type === 'free') {
+                    return true;
+                }
+                if (
+                    $method->free_shipping_threshold !== null
+                    && (float) $method->free_shipping_threshold > 0
+                    && $effectivePrice >= (float) $method->free_shipping_threshold
+                ) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     public function scopePublished($query)
