@@ -53,6 +53,7 @@ class UserController extends Controller
         ]);
 
         $user = $request->user();
+        $oldAvatar = $user->avatar;
 
         $media = $this->mediaService->uploadMedia(
             $request->file('avatar'),
@@ -62,6 +63,10 @@ class UserController extends Controller
 
         $user->avatar = $media->secure_url;
         $user->save();
+
+        if ($oldAvatar && $oldAvatar !== $user->avatar) {
+            $this->mediaService->deleteByUrlOrMedia($oldAvatar);
+        }
 
         return $this->successResponse([
             'avatar_url' => $user->avatar,
@@ -95,10 +100,16 @@ class UserController extends Controller
     public function deleteAccount(Request $request): JsonResponse
     {
         $user = $request->user();
+        $oldAvatar = $user->avatar;
         $user->status = 'deleted';
+        $user->avatar = null;
         $user->save();
         $user->tokens()->delete();
         $user->delete();
+
+        if ($oldAvatar) {
+            $this->mediaService->deleteByUrlOrMedia($oldAvatar);
+        }
 
         return $this->successResponse(null, 'Your account has been deleted.');
     }

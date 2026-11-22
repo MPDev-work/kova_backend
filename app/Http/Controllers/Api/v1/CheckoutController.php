@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
+use App\Models\CheckoutSession;
 use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,8 @@ class CheckoutController extends Controller
 
     /**
      * Process checkout for the authenticated customer.
+     * - For Bakong KHQR: creates a lightweight CheckoutSession + KHQR without creating an Order row or clearing cart until payment succeeds (or times out).
+     * - For COD: creates the Order immediately.
      */
     public function checkout(Request $request): JsonResponse
     {
@@ -38,6 +41,41 @@ class CheckoutController extends Controller
         $user = $request->user();
         $billingAddress = $validated['billing_address'] ?? $validated['shipping_address'];
 
+        if ($validated['payment_method'] === 'bakong_khqr') {
+            $result = $this->orderService->initiateKhqrCheckoutSession(
+                $user,
+                $validated['shipping_address'],
+                $billingAddress,
+                $validated['coupon_code'] ?? null,
+                $validated['notes'] ?? null,
+                $validated['shipping_methods'] ?? []
+            );
+
+            $session = $result['session'];
+            $snapshot = $session->checkout_snapshot ?? [];
+
+            return $this->createdResponse([
+                'checkout_session_token' => $session->session_token,
+                'order' => [
+                    'id' => 0,
+                    'order_number' => '',
+                    'checkout_session_token' => $session->session_token,
+                    'customer_name' => $validated['shipping_address']['full_name'] ?? $user->name,
+                    'customer_email' => $user->email,
+                    'subtotal_amount' => (float) ($snapshot['subtotal_amount'] ?? 0),
+                    'shipping_amount' => (float) ($snapshot['shipping_amount'] ?? 0),
+                    'discount_amount' => (float) ($snapshot['discount_amount'] ?? 0),
+                    'total_amount' => (float) ($snapshot['total_amount'] ?? 0),
+                    'currency' => (string) ($snapshot['currency'] ?? 'USD'),
+                    'payment_status' => 'pending',
+                    'status' => 'pending',
+                    'payment_method' => 'bakong_khqr',
+                    'created_at' => $session->created_at,
+                    'store_orders' => $result['store_orders'],
+                ],
+            ], 'KHQR payment ready. Scan to complete your order.');
+        }
+
         $parentOrder = $this->orderService->checkout(
             $user,
             $validated['shipping_address'],
@@ -48,7 +86,6 @@ class CheckoutController extends Controller
             $validated['shipping_methods'] ?? []
         );
 
-        // Format response with KHQR information for each child order
         $childOrdersData = [];
         foreach ($parentOrder->children as $child) {
             $childOrdersData[] = [
@@ -98,5 +135,22 @@ class CheckoutController extends Controller
                 'store_orders' => $childOrdersData,
             ],
         ], 'Checkout completed successfully. Orders created.');
+    }
+
+    /**
+     * Cancel an uncommitted KHQR checkout session cleanly (no Order created).
+     */
+    public function cancelSession(string $token, Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $session = CheckoutSession::where('user_id', $user->id)
+            ->where('session_token', $token)
+            ->first();
+
+        if ($session) {
+            $this->orderService->cancelCheckoutSession($session);
+        }
+
+        return $this->successResponse(null, 'Payment cancelled.');
     }
 }

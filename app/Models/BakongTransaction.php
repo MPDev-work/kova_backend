@@ -14,6 +14,7 @@ class BakongTransaction extends Model
         'store_id',
         'parent_order_id',
         'child_order_id',
+        'checkout_session_id',
         'bill_number',
         'transaction_reference',
         'amount',
@@ -50,5 +51,10 @@ class BakongTransaction extends Model
     public function childOrder(): BelongsTo
     {
         return $this->belongsTo(Order::class, 'child_order_id');
+    }
+
+    public function checkoutSession(): BelongsTo
+    {
+        return $this->belongsTo(CheckoutSession::class, 'checkout_session_id');
     }
 }

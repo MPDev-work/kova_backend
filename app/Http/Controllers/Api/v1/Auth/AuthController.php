@@ -81,6 +81,10 @@ class AuthController extends Controller
             return $user;
         });
 
+        $user->timestamps = false;
+        $user->forceFill(['last_active_at' => now()])->save();
+        $user->timestamps = true;
+
         $user->load(['roles', 'store']);
         $token = $user->createToken($validated['device_name'] ?? 'auth-token')->plainTextToken;
 
@@ -108,6 +112,10 @@ class AuthController extends Controller
             return $this->errorResponse("Your account is currently {$user->status}. Please contact support.", null, 403);
         }
 
+        $user->timestamps = false;
+        $user->forceFill(['last_active_at' => now()])->save();
+        $user->timestamps = true;
+
         $user->load(['roles', 'store']);
         $token = $user->createToken($validated['device_name'] ?? 'auth-token')->plainTextToken;
 
@@ -126,6 +134,9 @@ class AuthController extends Controller
     {
         $user = $request->user();
         if ($user) {
+            $user->timestamps = false;
+            $user->forceFill(['last_active_at' => null])->save();
+            $user->timestamps = true;
             $user->currentAccessToken()->delete();
         }
 

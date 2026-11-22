@@ -30,6 +30,7 @@ class User extends Authenticatable
         'avatar',
         'status',
         'email_verified_at',
+        'last_active_at',
     ];
 
     protected $hidden = [
@@ -46,8 +47,14 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'last_active_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    public function isOnline(): bool
+    {
+        return $this->last_active_at !== null && $this->last_active_at->gt(now()->subMinutes(2));
     }
 
     /**

@@ -40,10 +40,11 @@ class OrderController extends Controller
     public function show(string $orderNumberOrId, Request $request): JsonResponse
     {
         $user = $request->user();
+        $normalized = ltrim(trim($orderNumberOrId), '#');
 
         $order = Order::where('user_id', $user->id)
-            ->where(function ($q) use ($orderNumberOrId) {
-                $q->where('order_number', $orderNumberOrId)->orWhere('id', $orderNumberOrId);
+            ->where(function ($q) use ($normalized) {
+                $q->where('order_number', $normalized)->orWhere('id', $normalized);
             })
             ->with([
                 'children.store',

@@ -4,9 +4,11 @@ namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
 use App\Models\BakongTransaction;
+use App\Models\CheckoutSession;
 use App\Models\OrderStatusHistory;
 use App\Services\Bakong\BakongTransactionService;
 use App\Services\Bakong\BakongVerificationService;
+use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -35,6 +37,7 @@ class BakongPaymentController extends Controller
                 'currency' => $transaction->currency,
                 'verified_at' => $transaction->verified_at,
                 'order_number' => $transaction->childOrder?->order_number,
+                'parent_order_number' => $transaction->parentOrder?->order_number,
                 'parent_order_status' => $transaction->parentOrder?->payment_status,
             ], 'Payment already verified and paid.');
         }
@@ -43,6 +46,8 @@ class BakongPaymentController extends Controller
         if ($transaction->payment_status === 'expired') {
             return $this->errorResponse('Payment timed out. Your order is saved as awaiting payment.', [
                 'payment_status' => 'expired',
+                'order_number' => $transaction->childOrder?->order_number,
+                'parent_order_number' => $transaction->parentOrder?->order_number,
                 'order_status' => $transaction->parentOrder?->status ?? 'pending',
                 'order_payment_status' => $transaction->parentOrder?->payment_status ?? 'pending',
             ], 410);
@@ -62,6 +67,7 @@ class BakongPaymentController extends Controller
 
         if ($verification && ! empty($verification['verified'])) {
             $this->transactionService->markAsSuccessful($transaction, $verification);
+            $transaction->refresh()->load(['childOrder', 'parentOrder']);
 
             return $this->successResponse([
                 'payment_status' => 'successful',
@@ -70,13 +76,27 @@ class BakongPaymentController extends Controller
                 'verified_at' => now(),
                 'hash' => $verification['hash'] ?? null,
                 'order_number' => $transaction->childOrder?->order_number,
-                'parent_order_status' => $transaction->parentOrder?->fresh()?->payment_status,
+                'parent_order_number' => $transaction->parentOrder?->order_number,
+                'parent_order_status' => $transaction->parentOrder?->payment_status,
             ], 'Payment verified successfully.');
         }
 
-        // If still unpaid and past expiration, mark QR expired and keep the order as awaiting payment (pending)
+        // If still unpaid and past expiration, mark QR expired and save order as awaiting payment (pending)
         if ($transaction->expires_at && now()->gt($transaction->expires_at)) {
             $transaction->update(['payment_status' => 'expired']);
+
+            // If this was a deferred checkout session, materialize it now as Pending / Awaiting Payment
+            if (! $transaction->child_order_id && $transaction->checkout_session_id) {
+                $session = CheckoutSession::find($transaction->checkout_session_id);
+                if ($session && $session->status === 'pending') {
+                    app(OrderService::class)->materializeCheckoutSession(
+                        $session,
+                        'Payment timed out. Order saved as awaiting payment.'
+                    );
+                    $session->update(['status' => 'timed_out']);
+                    $transaction->refresh()->load(['childOrder', 'parentOrder']);
+                }
+            }
 
             if ($transaction->childOrder && $transaction->childOrder->payment_status !== 'paid' && $transaction->childOrder->status !== 'cancelled') {
                 $transaction->childOrder->update([
@@ -104,6 +124,8 @@ class BakongPaymentController extends Controller
 
             return $this->errorResponse('Payment timed out. Your order is saved as awaiting payment.', [
                 'payment_status' => 'expired',
+                'order_number' => $transaction->childOrder?->order_number,
+                'parent_order_number' => $transaction->parentOrder?->order_number,
                 'order_status' => 'pending',
                 'order_payment_status' => 'pending',
             ], 410);

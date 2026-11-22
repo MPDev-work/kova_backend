@@ -25,6 +25,12 @@ class EnsureActiveUserMiddleware
             ], 403);
         }
 
+        if ($user && ($user->last_active_at === null || $user->last_active_at->lt(now()->subSeconds(20)))) {
+            $user->timestamps = false;
+            $user->forceFill(['last_active_at' => now()])->save();
+            $user->timestamps = true;
+        }
+
         return $next($request);
     }
 }

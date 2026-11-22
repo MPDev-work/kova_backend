@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\v1\Admin\AdminDisputeController;
 use App\Http\Controllers\Api\v1\Admin\AdminPlatformSettingController;
 use App\Http\Controllers\Api\v1\Admin\AdminStoreApplicationController;
 use App\Http\Controllers\Api\v1\Admin\AdminStoreController;
+use App\Http\Controllers\Api\v1\Admin\AdminTicketController;
 use App\Http\Controllers\Api\v1\Admin\AdminUserController;
 use App\Http\Controllers\Api\v1\Auth\AuthController;
 use App\Http\Controllers\Api\v1\BakongPaymentController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\Api\v1\CategoryController;
 use App\Http\Controllers\Api\v1\CheckoutController;
 use App\Http\Controllers\Api\v1\CustomerDashboardController;
 use App\Http\Controllers\Api\v1\MediaController;
+use App\Http\Controllers\Api\v1\NotificationController;
 use App\Http\Controllers\Api\v1\OrderController;
 use App\Http\Controllers\Api\v1\ProductController;
 use App\Http\Controllers\Api\v1\PromotionController;
@@ -35,7 +37,9 @@ use App\Http\Controllers\Api\v1\StoreOwner\StorePayoutController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreProductController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreProfileController;
 use App\Http\Controllers\Api\v1\StoreOwner\StorePromotionController;
+use App\Http\Controllers\Api\v1\StoreOwner\StoreReviewController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreShippingController;
+use App\Http\Controllers\Api\v1\StoreOwner\StoreTicketController;
 use App\Http\Controllers\Api\v1\UserController;
 use App\Http\Controllers\Api\v1\WishlistController;
 use Illuminate\Support\Facades\Route;
@@ -120,6 +124,7 @@ Route::prefix('v1')->group(function () {
     Route::prefix('reviews')->group(function () {
         Route::get('products/{productId}', [ReviewController::class, 'productReviews']);
         Route::middleware(['auth:sanctum', 'active.user'])->post('/', [ReviewController::class, 'store']);
+        Route::middleware(['auth:sanctum', 'active.user'])->delete('{id}', [ReviewController::class, 'destroy']);
     });
 
     // Bakong Public Payment Verification & Webhook
@@ -157,6 +162,7 @@ Route::prefix('v1')->group(function () {
         // Checkout
         Route::prefix('checkout')->group(function () {
             Route::post('/', [CheckoutController::class, 'checkout']);
+            Route::post('sessions/{token}/cancel', [CheckoutController::class, 'cancelSession']);
         });
 
         // Customer Orders
@@ -183,8 +189,17 @@ Route::prefix('v1')->group(function () {
             Route::get('reviews', [CustomerDashboardController::class, 'reviews']);
             Route::get('tickets', [CustomerDashboardController::class, 'tickets']);
             Route::post('tickets', [CustomerDashboardController::class, 'createTicket']);
+            Route::post('tickets/bulk-action', [CustomerDashboardController::class, 'bulkTicketAction']);
+            Route::post('tickets/mark-all-read', [CustomerDashboardController::class, 'markAllTicketsRead']);
             Route::get('tickets/{id}', [CustomerDashboardController::class, 'showTicket']);
             Route::post('tickets/{id}/reply', [CustomerDashboardController::class, 'replyTicket']);
+        });
+
+        // In-App Notifications (Customer, Seller & Root Admin)
+        Route::prefix('notifications')->group(function () {
+            Route::get('/', [NotificationController::class, 'index']);
+            Route::post('read-all', [NotificationController::class, 'markAllRead']);
+            Route::post('{id}/read', [NotificationController::class, 'markRead']);
         });
 
         // Reports
@@ -260,6 +275,19 @@ Route::prefix('v1')->group(function () {
                     Route::get('/', [StorePayoutController::class, 'index']);
                     Route::post('/', [StorePayoutController::class, 'requestPayout']);
                 });
+
+                // Customer Reviews
+                Route::get('reviews', [StoreReviewController::class, 'index']);
+
+                // Customer Support Messages
+                Route::prefix('tickets')->group(function () {
+                    Route::get('/', [StoreTicketController::class, 'index']);
+                    Route::post('bulk-action', [StoreTicketController::class, 'bulkAction']);
+                    Route::post('mark-all-read', [StoreTicketController::class, 'markAllRead']);
+                    Route::get('{id}', [StoreTicketController::class, 'show']);
+                    Route::post('{id}/reply', [StoreTicketController::class, 'reply']);
+                    Route::put('{id}/status', [StoreTicketController::class, 'updateStatus']);
+                });
             });
 
         // ==========================================
@@ -330,6 +358,16 @@ Route::prefix('v1')->group(function () {
                     Route::get('/', [AdminDisputeController::class, 'index']);
                     Route::get('{id}', [AdminDisputeController::class, 'show']);
                     Route::post('{id}/resolve', [AdminDisputeController::class, 'resolve']);
+                });
+
+                // Customer Support Tickets
+                Route::prefix('tickets')->group(function () {
+                    Route::get('/', [AdminTicketController::class, 'index']);
+                    Route::post('bulk-action', [AdminTicketController::class, 'bulkAction']);
+                    Route::post('mark-all-read', [AdminTicketController::class, 'markAllRead']);
+                    Route::get('{id}', [AdminTicketController::class, 'show']);
+                    Route::post('{id}/reply', [AdminTicketController::class, 'reply']);
+                    Route::put('{id}/status', [AdminTicketController::class, 'updateStatus']);
                 });
 
                 // Audit Logs

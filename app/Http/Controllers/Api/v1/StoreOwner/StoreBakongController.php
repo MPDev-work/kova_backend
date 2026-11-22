@@ -164,18 +164,25 @@ class StoreBakongController extends Controller
         $store = $request->user()->store;
 
         $query = BakongTransaction::where('store_id', $store->id)
-            ->with(['childOrder:id,order_number,customer_name']);
+            ->with([
+                'parentOrder:id,order_number',
+                'childOrder:id,parent_id,order_number,customer_name',
+                'childOrder.parent:id,order_number',
+            ]);
 
         if ($request->filled('payment_status')) {
             $query->where('payment_status', $request->input('payment_status'));
         }
 
         if ($request->filled('search')) {
-            $search = $request->input('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('bill_number', 'like', "%{$search}%")
+            $search = trim((string) $request->input('search'));
+            $cleanSearch = ltrim($search, '#');
+            $query->where(function ($q) use ($search, $cleanSearch) {
+                $q->where('bill_number', 'like', "%{$cleanSearch}%")
                     ->orWhere('transaction_reference', 'like', "%{$search}%")
-                    ->orWhere('bakong_hash', 'like', "%{$search}%");
+                    ->orWhere('bakong_hash', 'like', "%{$search}%")
+                    ->orWhereHas('parentOrder', fn ($pq) => $pq->where('order_number', 'like', "%{$cleanSearch}%"))
+                    ->orWhereHas('childOrder', fn ($cq) => $cq->where('order_number', 'like', "%{$cleanSearch}%"));
             });
         }
 
@@ -195,6 +202,16 @@ class StoreBakongController extends Controller
         ];
 
         $transactions = $query->latest()->paginate($request->input('per_page', 15));
+        $transactions->getCollection()->transform(function (BakongTransaction $tx) {
+            if ($tx->childOrder) {
+                $syncedNumber = $tx->parentOrder?->order_number
+                    ?? $tx->childOrder->parent?->order_number
+                    ?? preg_replace('/-S\d+$/', '', (string) $tx->childOrder->order_number);
+                $tx->childOrder->setAttribute('order_number', $syncedNumber);
+            }
+
+            return $tx;
+        });
 
         return $this->successResponse([
             'stats' => $stats,

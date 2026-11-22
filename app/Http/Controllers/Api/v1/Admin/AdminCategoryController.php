@@ -5,12 +5,16 @@ namespace App\Http\Controllers\Api\v1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Category;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class AdminCategoryController extends Controller
 {
+    public function __construct(
+        protected MediaService $mediaService
+    ) {}
     /**
      * List all global categories.
      */
@@ -84,18 +88,28 @@ class AdminCategoryController extends Controller
             $validated['slug'] = $slug;
         }
 
+        $oldImage = $category->image;
         $category->update($validated);
+
+        if (array_key_exists('image', $validated) && $oldImage && $oldImage !== $category->image) {
+            $this->mediaService->deleteByUrlOrMedia($oldImage);
+        }
 
         return $this->successResponse($category, 'Category updated successfully.');
     }
 
     /**
-     * Delete category.
+     * Delete category and clean up its cloud image.
      */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $category = Category::findOrFail($id);
+        $oldImage = $category->image;
         $category->delete();
+
+        if ($oldImage) {
+            $this->mediaService->deleteByUrlOrMedia($oldImage);
+        }
 
         return $this->successResponse(null, 'Category deleted.');
     }

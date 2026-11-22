@@ -8,11 +8,15 @@ use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Review;
 use App\Models\ReviewImage;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class ReviewController extends Controller
 {
+    public function __construct(
+        protected MediaService $mediaService
+    ) {}
     /**
      * Get approved reviews for a product.
      */
@@ -42,6 +46,7 @@ class ReviewController extends Controller
     {
         $validated = $request->validate([
             'product_id' => ['required', 'integer', 'exists:products,id'],
+            'order_item_id' => ['nullable', 'integer', 'exists:order_items,id'],
             'rating' => ['required', 'integer', 'min:1', 'max:5'],
             'title' => ['nullable', 'string', 'max:255'],
             'comment' => ['required', 'string', 'min:5', 'max:2000'],
@@ -52,14 +57,42 @@ class ReviewController extends Controller
         $user = $request->user();
         $product = Product::findOrFail($validated['product_id']);
 
-        // Check verified purchase badge: has user purchased this product with paid/completed order?
-        $purchasedItem = OrderItem::where('product_id', $product->id)
-            ->whereHas('order', function ($q) use ($user) {
-                $q->where('user_id', $user->id)
-                    ->where('payment_status', 'paid');
-            })
-            ->latest()
-            ->first();
+        $purchasedItem = null;
+        if (! empty($validated['order_item_id'])) {
+            $purchasedItem = OrderItem::where('id', $validated['order_item_id'])
+                ->where('product_id', $product->id)
+                ->whereHas('order', function ($q) use ($user) {
+                    $q->where('user_id', $user->id)
+                        ->where(function ($oq) {
+                            $oq->where('payment_status', 'paid')
+                                ->orWhereIn('status', ['shipped', 'delivered', 'completed']);
+                        });
+                })
+                ->first();
+
+            if ($purchasedItem) {
+                $existing = Review::where('user_id', $user->id)
+                    ->where('order_item_id', $purchasedItem->id)
+                    ->first();
+                if ($existing) {
+                    return $this->errorResponse('You have already reviewed this purchased item.', null, 422);
+                }
+            }
+        }
+
+        // Fallback: check if user purchased this product with any paid/completed order
+        if (! $purchasedItem) {
+            $purchasedItem = OrderItem::where('product_id', $product->id)
+                ->whereHas('order', function ($q) use ($user) {
+                    $q->where('user_id', $user->id)
+                        ->where(function ($oq) {
+                            $oq->where('payment_status', 'paid')
+                                ->orWhereIn('status', ['shipped', 'delivered', 'completed']);
+                        });
+                })
+                ->latest()
+                ->first();
+        }
 
         $isVerified = $purchasedItem !== null;
 
@@ -88,5 +121,25 @@ class ReviewController extends Controller
             $review->load(['images', 'user:id,name,avatar']),
             'Review submitted successfully.'
         );
+    }
+
+    /**
+     * Delete a customer's own product review.
+     */
+    public function destroy(int $id, Request $request): JsonResponse
+    {
+        $review = Review::where('user_id', $request->user()->id)
+            ->with('images')
+            ->findOrFail($id);
+
+        $imageUrls = $review->images->pluck('image_url')->filter()->values()->all();
+        $review->images()->delete();
+        $review->delete();
+
+        foreach ($imageUrls as $url) {
+            $this->mediaService->deleteByUrlOrMedia($url);
+        }
+
+        return $this->successResponse(null, 'Review deleted successfully.');
     }
 }

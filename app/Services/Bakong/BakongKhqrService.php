@@ -3,6 +3,7 @@
 namespace App\Services\Bakong;
 
 use App\Models\BakongTransaction;
+use App\Models\CheckoutSession;
 use App\Models\Order;
 use App\Models\Store;
 use Illuminate\Support\Str;
@@ -136,6 +137,108 @@ class BakongKhqrService
             'bill_number' => $billNumber,
             'transaction_reference' => $transactionReference,
             'amount' => $amount,
+            'currency' => $currency,
+            'khqr_payload' => $khqrPayload,
+            'qr_md5' => $qrMd5,
+            'payment_status' => 'pending',
+            'expires_at' => $expiresAt,
+        ]);
+    }
+
+    /**
+     * Generate dynamic KHQR transaction for a pending checkout session (before an Order row is created).
+     */
+    public function generateForCheckoutSession(
+        CheckoutSession $session,
+        Store $store,
+        float $amount,
+        string $currency = 'USD'
+    ): BakongTransaction {
+        $bakongAccount = $store->bakongAccount;
+        $paymentConfig = $store->paymentConfiguration;
+        $hasValidToken = ! empty($bakongAccount?->getDecryptedToken());
+        if (
+            ! $bakongAccount
+            || ! $hasValidToken
+            || $bakongAccount->connection_status === 'disconnected'
+            || ($paymentConfig && (! $paymentConfig->is_enabled || ! $paymentConfig->is_connected))
+        ) {
+            throw ValidationException::withMessages([
+                'payment' => ["Store '{$store->name}' has not configured an active Bakong payment account."],
+            ]);
+        }
+
+        if ($bakongAccount->token_expires_at && now()->gt($bakongAccount->token_expires_at)) {
+            $bakongAccount->update(['connection_status' => 'expired']);
+
+            throw ValidationException::withMessages([
+                'payment' => ["Store '{$store->name}' Bakong token has expired. Please renew before accepting payments."],
+            ]);
+        }
+
+        if ($bakongAccount->connection_status !== 'connected') {
+            $bakongAccount->update(['connection_status' => 'connected']);
+        }
+
+        $currency = strtoupper($currency ?: 'USD');
+        $currencyCode = $currency === 'KHR' ? KHQRData::CURRENCY_KHR : KHQRData::CURRENCY_USD;
+        $normalizedAmount = $currency === 'KHR'
+            ? (float) round($amount, 0)
+            : (float) round($amount, 2);
+
+        $billNumber = substr('KVS'.$session->id.'S'.$store->id.strtoupper(Str::random(5)), 0, 20);
+        $transactionReference = 'TXN-'.Str::uuid()->toString();
+
+        $rawMerchantName = trim((string) ($bakongAccount->merchant_name ?: $store->name));
+        $cleanMerchantName = preg_replace('/[^A-Za-z0-9 .&-]/', '', $rawMerchantName) ?: 'Kova Merchant';
+        $merchantName = substr(trim($cleanMerchantName), 0, 25);
+
+        $rawMerchantCity = trim((string) ($bakongAccount->merchant_city ?: 'Phnom Penh'));
+        $cleanMerchantCity = preg_replace('/[^A-Za-z0-9 ]/', '', $rawMerchantCity) ?: 'Phnom Penh';
+        $merchantCity = substr(trim($cleanMerchantCity), 0, 15);
+
+        $cleanStoreLabel = substr(trim(preg_replace('/[^A-Za-z0-9 ]/', '', (string) $store->name) ?: $merchantName), 0, 25);
+
+        $expirationMinutes = max(5, (int) config('bakong.qr_expiration_minutes', 15));
+        $expiresAt = now()->addMinutes($expirationMinutes);
+
+        try {
+            $individualInfo = new IndividualInfo(
+                bakongAccountID: trim((string) $bakongAccount->bakong_account_id),
+                merchantName: $merchantName,
+                merchantCity: $merchantCity,
+                currency: $currencyCode,
+                amount: $normalizedAmount,
+                billNumber: $billNumber,
+                storeLabel: $cleanStoreLabel,
+                terminalLabel: 'KovaOnline'
+            );
+
+            $response = BakongKHQR::generateIndividual($individualInfo);
+
+            if (! $response || empty($response->data['qr'])) {
+                throw new \RuntimeException('Bakong KHQR SDK did not return a valid QR payload.');
+            }
+
+            $khqrPayload = $this->ensureDynamicExpirationTimestamp(
+                (string) $response->data['qr'],
+                $expirationMinutes
+            );
+            $qrMd5 = md5($khqrPayload);
+        } catch (\Throwable $e) {
+            throw ValidationException::withMessages([
+                'payment' => ['Unable to generate Bakong KHQR: '.$e->getMessage()],
+            ]);
+        }
+
+        return BakongTransaction::create([
+            'store_id' => $store->id,
+            'parent_order_id' => null,
+            'child_order_id' => null,
+            'checkout_session_id' => $session->id,
+            'bill_number' => $billNumber,
+            'transaction_reference' => $transactionReference,
+            'amount' => $normalizedAmount,
             'currency' => $currency,
             'khqr_payload' => $khqrPayload,
             'qr_md5' => $qrMd5,

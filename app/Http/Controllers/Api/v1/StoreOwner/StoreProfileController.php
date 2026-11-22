@@ -66,6 +66,8 @@ class StoreProfileController extends Controller
 
         $user = $request->user();
         $store = $user->store;
+        $oldLogo = $store->logo;
+        $oldBanner = $store->banner;
 
         if ($request->hasFile('logo')) {
             $media = $this->mediaService->uploadMedia(
@@ -88,6 +90,14 @@ class StoreProfileController extends Controller
         }
 
         $store->save();
+
+        if ($request->hasFile('logo') && $oldLogo && $oldLogo !== $store->logo) {
+            $this->mediaService->deleteByUrlOrMedia($oldLogo);
+        }
+
+        if ($request->hasFile('banner') && $oldBanner && $oldBanner !== $store->banner) {
+            $this->mediaService->deleteByUrlOrMedia($oldBanner);
+        }
 
         return $this->successResponse([
             'logo' => $store->logo,

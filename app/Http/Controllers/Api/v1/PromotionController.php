@@ -18,7 +18,7 @@ class PromotionController extends Controller
         $query = Promotion::where('is_active', true)
             ->where(fn ($q) => $q->whereNull('start_date')->orWhere('start_date', '<=', $now))
             ->where(fn ($q) => $q->whereNull('end_date')->orWhere('end_date', '>=', $now))
-            ->with('store:id,name,slug');
+            ->with('store:id,name,slug,logo,is_verified');
 
         if ($request->filled('store_id')) {
             $query->where('store_id', $request->input('store_id'));
@@ -38,10 +38,13 @@ class PromotionController extends Controller
             'code' => ['required', 'string'],
             'subtotal' => ['nullable', 'numeric'],
             'store_id' => ['nullable', 'integer'],
+            'store_subtotals' => ['nullable', 'array'],
         ]);
 
         $code = strtoupper(trim($request->input('code')));
-        $promotion = Promotion::whereRaw('UPPER(code) = ?', [$code])->first();
+        $promotion = Promotion::with('store:id,name,slug,logo,is_verified')
+            ->whereRaw('UPPER(code) = ?', [$code])
+            ->first();
 
         if (! $promotion || ! $promotion->isValid()) {
             return $this->errorResponse('This promotion code is invalid or has expired.', null, 422);
@@ -55,25 +58,66 @@ class PromotionController extends Controller
             }
         }
 
+        $storeSubtotals = $request->input('store_subtotals');
+        $hasStoreSubtotals = is_array($storeSubtotals) && count($storeSubtotals) > 0;
+        $storeName = $promotion->store?->name ?? 'this store';
+
         // Check store eligibility if promotion is store-specific
         $storeId = $request->input('store_id');
         if ($promotion->store_id && $storeId && (int) $storeId !== (int) $promotion->store_id) {
-            return $this->errorResponse('This promotion code is not valid for this store.', null, 422);
+            return $this->errorResponse("This voucher only applies to products from {$storeName}.", null, 422);
         }
 
-        // Check minimum order amount if provided
-        $subtotal = (float) $request->input('subtotal', 0);
-        if ($promotion->min_order_amount && $subtotal < (float) $promotion->min_order_amount) {
-            return $this->errorResponse("Minimum order amount of \${$promotion->min_order_amount} required.", null, 422);
+        if ($promotion->store_id) {
+            if ($hasStoreSubtotals) {
+                $matchedKey = null;
+                foreach ($storeSubtotals as $sid => $sub) {
+                    if ((int) $sid === (int) $promotion->store_id) {
+                        $matchedKey = $sid;
+                        break;
+                    }
+                }
+
+                if ($matchedKey === null) {
+                    return $this->errorResponse("This voucher only applies to products from {$storeName}.", null, 422);
+                }
+
+                $eligibleSubtotal = (float) $storeSubtotals[$matchedKey];
+                if ($promotion->min_order_amount && $eligibleSubtotal < (float) $promotion->min_order_amount) {
+                    return $this->errorResponse("Minimum order of \${$promotion->min_order_amount} from {$storeName} is required.", null, 422);
+                }
+            } elseif ($request->filled('subtotal')) {
+                $subtotal = (float) $request->input('subtotal');
+                if ($promotion->min_order_amount && $subtotal < (float) $promotion->min_order_amount) {
+                    return $this->errorResponse("Minimum order of \${$promotion->min_order_amount} from {$storeName} is required.", null, 422);
+                }
+            }
+        } else {
+            // Platform-wide voucher: check minimum order amount only when cart subtotal is provided
+            if ($request->filled('subtotal')) {
+                $subtotal = (float) $request->input('subtotal');
+                if ($promotion->min_order_amount && $subtotal < (float) $promotion->min_order_amount) {
+                    return $this->errorResponse("Minimum order amount of \${$promotion->min_order_amount} required.", null, 422);
+                }
+            }
         }
 
         return $this->successResponse([
             'id' => $promotion->id,
+            'store_id' => $promotion->store_id,
+            'store' => $promotion->store ? [
+                'id' => $promotion->store->id,
+                'name' => $promotion->store->name,
+                'slug' => $promotion->store->slug,
+                'logo' => $promotion->store->logo,
+                'is_verified' => (bool) $promotion->store->is_verified,
+            ] : null,
             'code' => $promotion->code,
             'name' => $promotion->name,
             'discount_type' => $promotion->discount_type,
             'discount_value' => (float) $promotion->discount_value,
-            'max_discount_amount' => (float) $promotion->max_discount_amount,
-        ], 'Promotion code applied successfully.');
+            'min_order_amount' => $promotion->min_order_amount !== null ? (float) $promotion->min_order_amount : null,
+            'max_discount_amount' => $promotion->max_discount_amount !== null ? (float) $promotion->max_discount_amount : null,
+        ], $promotion->store ? "Voucher {$promotion->code} applied for {$storeName}." : 'Promotion code applied successfully.');
     }
 }

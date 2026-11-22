@@ -5,12 +5,16 @@ namespace App\Http\Controllers\Api\v1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Brand;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 
 class AdminBrandController extends Controller
 {
+    public function __construct(
+        protected MediaService $mediaService
+    ) {}
     /**
      * List all brands for admin.
      */
@@ -78,18 +82,28 @@ class AdminBrandController extends Controller
             $validated['slug'] = $slug;
         }
 
+        $oldLogo = $brand->logo;
         $brand->update($validated);
+
+        if (array_key_exists('logo', $validated) && $oldLogo && $oldLogo !== $brand->logo) {
+            $this->mediaService->deleteByUrlOrMedia($oldLogo);
+        }
 
         return $this->successResponse($brand, 'Brand updated successfully.');
     }
 
     /**
-     * Delete brand.
+     * Delete brand and clean up its cloud logo.
      */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $brand = Brand::findOrFail($id);
+        $oldLogo = $brand->logo;
         $brand->delete();
+
+        if ($oldLogo) {
+            $this->mediaService->deleteByUrlOrMedia($oldLogo);
+        }
 
         return $this->successResponse(null, 'Brand deleted.');
     }

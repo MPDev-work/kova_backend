@@ -25,7 +25,7 @@ class StoreOrderController extends Controller
 
         $query = Order::where('store_id', $store->id)
             ->children()
-            ->with(['items', 'bakongTransaction']);
+            ->with(['parent:id,order_number', 'items', 'bakongTransaction']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
@@ -36,14 +36,17 @@ class StoreOrderController extends Controller
         }
 
         if ($request->filled('search')) {
-            $search = $request->input('search');
-            $query->where(function ($q) use ($search) {
-                $q->where('order_number', 'like', "%{$search}%")
+            $search = trim((string) $request->input('search'));
+            $orderSearch = ltrim($search, '#');
+            $query->where(function ($q) use ($search, $orderSearch) {
+                $q->where('order_number', 'like', "%{$orderSearch}%")
+                    ->orWhereHas('parent', fn ($pq) => $pq->where('order_number', 'like', "%{$orderSearch}%"))
                     ->orWhere('customer_name', 'like', "%{$search}%");
             });
         }
 
         $orders = $query->latest()->paginate($request->input('per_page', 15));
+        $orders->getCollection()->transform(fn (Order $ord) => $this->syncDisplayOrderNumber($ord));
 
         return $this->successResponse($orders);
     }
@@ -57,10 +60,10 @@ class StoreOrderController extends Controller
 
         $order = Order::where('store_id', $store->id)
             ->children()
-            ->with(['items', 'statusHistories', 'bakongTransaction', 'commission'])
+            ->with(['parent:id,order_number', 'items', 'statusHistories', 'bakongTransaction', 'commission'])
             ->findOrFail($id);
 
-        return $this->successResponse($order);
+        return $this->successResponse($this->syncDisplayOrderNumber($order));
     }
 
     /**
@@ -105,10 +108,30 @@ class StoreOrderController extends Controller
                 'notes' => $validated['notes'] ?? "Status updated from {$oldStatus} to {$order->status}",
                 'changed_by' => $request->user()->id,
             ]);
+
+            $this->orderService->syncParentOrderStatus($order, $request->user()->id);
         }
 
         AuditLog::log('order_status_updated', Order::class, $order->id, $store->id, ['status' => $oldStatus], ['status' => $order->status], $request->user()->id);
 
-        return $this->successResponse($order, 'Order status updated successfully.');
+        $order->loadMissing('parent:id,order_number');
+
+        return $this->successResponse($this->syncDisplayOrderNumber($order), 'Order status updated successfully.');
+    }
+
+    /**
+     * Sync displayed order_number on child orders to match the customer-facing parent order_number.
+     */
+    private function syncDisplayOrderNumber(Order $order): Order
+    {
+        $rawChildNumber = (string) $order->order_number;
+        $parentNumber = $order->parent?->order_number
+            ?? preg_replace('/-S\d+$/', '', $rawChildNumber);
+
+        $order->setAttribute('child_order_number', $rawChildNumber);
+        $order->setAttribute('parent_order_number', $parentNumber);
+        $order->setAttribute('order_number', $parentNumber);
+
+        return $order;
     }
 }

@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\v1\StoreOwner;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\InventoryMovement;
+use App\Models\Media;
 use App\Models\Product;
 use App\Models\ProductAttribute;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
@@ -17,6 +19,9 @@ use Illuminate\Support\Str;
 
 class StoreProductController extends Controller
 {
+    public function __construct(
+        protected MediaService $mediaService
+    ) {}
     /**
      * List all products for current store.
      */
@@ -226,13 +231,24 @@ class StoreProductController extends Controller
             ], 422);
         }
 
-        DB::transaction(function () use ($product, $validated) {
+        $removedImages = [];
+
+        DB::transaction(function () use ($product, $validated, &$removedImages) {
             $product->update(Arr::except($validated, ['images']));
 
             if (array_key_exists('images', $validated)) {
-                $this->syncProductImages($product, $validated['images'] ?? []);
+                $removedImages = $this->syncProductImages($product, $validated['images'] ?? []);
             }
         });
+
+        // Clean up removed product images from Cloudinary after DB commit
+        foreach ($removedImages as $oldImg) {
+            $this->mediaService->deleteByUrlOrMedia(
+                $oldImg['image_url'] ?? null,
+                $oldImg['media_id'] ?? null,
+                $oldImg['public_id'] ?? null
+            );
+        }
 
         return $this->successResponse(
             $product->fresh(['primaryImage', 'images', 'attributes', 'variants']),
@@ -241,17 +257,37 @@ class StoreProductController extends Controller
     }
 
     /**
-     * Sync product gallery images and guarantee exactly one primary image when non-empty.
+     * Sync product gallery images, guarantee exactly one primary image when non-empty,
+     * and return metadata of removed images for cloud storage cleanup.
      *
      * @param  array<int, array<string, mixed>>  $images
+     * @return array<int, array{image_url: ?string, media_id: ?int, public_id: ?string}>
      */
-    protected function syncProductImages(Product $product, array $images): void
+    protected function syncProductImages(Product $product, array $images): array
     {
-        $existingById = $product->images()->get()->keyBy('id');
+        $existingImages = $product->images()->get();
+        $existingById = $existingImages->keyBy('id');
+
+        $keptUrls = collect($images)
+            ->pluck('image_url')
+            ->filter()
+            ->values()
+            ->all();
+
+        $removedImages = $existingImages
+            ->filter(fn (ProductImage $old) => ! in_array($old->image_url, $keptUrls, true))
+            ->map(fn (ProductImage $old) => [
+                'image_url' => $old->image_url,
+                'media_id' => $old->media_id,
+                'public_id' => $old->public_id,
+            ])
+            ->values()
+            ->all();
+
         $product->images()->delete();
 
         if (empty($images)) {
-            return;
+            return $removedImages;
         }
 
         // Determine the single primary index (first flagged primary, or fallback to index 0)
@@ -265,27 +301,63 @@ class StoreProductController extends Controller
 
         foreach (array_values($images) as $idx => $img) {
             $existing = isset($img['id']) ? $existingById->get((int) $img['id']) : null;
+            $mediaId = $img['media_id'] ?? $existing?->media_id;
+            $publicId = $existing?->public_id;
+            if (! $publicId && $mediaId) {
+                $publicId = Media::where('id', $mediaId)->value('public_id');
+            }
 
             ProductImage::create([
                 'product_id' => $product->id,
-                'media_id' => $img['media_id'] ?? $existing?->media_id,
+                'media_id' => $mediaId,
                 'image_url' => $img['image_url'],
-                'public_id' => $existing?->public_id,
+                'public_id' => $publicId,
                 'sort_order' => $img['sort_order'] ?? $idx,
                 'is_primary' => $idx === $primaryIdx,
             ]);
         }
+
+        return $removedImages;
     }
 
     /**
-     * Delete product.
+     * Delete product and clean up its cloud-hosted images.
      */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;
-        $product = Product::where('store_id', $store->id)->findOrFail($id);
+        $product = Product::where('store_id', $store->id)
+            ->with(['images', 'variants'])
+            ->findOrFail($id);
 
-        $product->delete();
+        $imagesToClean = $product->images->map(fn (ProductImage $img) => [
+            'image_url' => $img->image_url,
+            'media_id' => $img->media_id,
+            'public_id' => $img->public_id,
+        ])->all();
+
+        $variantUrls = $product->variants
+            ->pluck('image_url')
+            ->filter()
+            ->values()
+            ->all();
+
+        DB::transaction(function () use ($product) {
+            $product->images()->delete();
+            $product->delete();
+        });
+
+        foreach ($imagesToClean as $img) {
+            $this->mediaService->deleteByUrlOrMedia(
+                $img['image_url'],
+                $img['media_id'],
+                $img['public_id']
+            );
+        }
+
+        foreach ($variantUrls as $url) {
+            $this->mediaService->deleteByUrlOrMedia($url);
+        }
 
         return $this->successResponse(null, 'Product deleted.');
     }

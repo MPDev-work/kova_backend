@@ -29,7 +29,7 @@ class MediaController extends Controller
             'file' => ['required_without:files', 'file', $allowedMimes, 'max:20480'], // max 20MB
             'files' => ['nullable', 'array', 'max:10'],
             'files.*' => ['file', $allowedMimes, 'max:20480'],
-            'folder' => ['nullable', 'string', 'in:users,stores,products,categories,brands,reviews,documents'],
+            'folder' => ['nullable', 'string', 'in:users,stores,products,categories,brands,reviews,documents,messages'],
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
         ]);
 
