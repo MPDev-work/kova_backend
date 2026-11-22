@@ -20,15 +20,22 @@ class ShippingService
     ): array {
         $method = null;
         if ($shippingMethodId) {
-            $method = ShippingMethod::where('store_id', $store->id)
-                ->where('is_active', true)
+            $method = ShippingMethod::where('is_active', true)
+                ->where(function ($q) use ($store) {
+                    $q->whereNull('store_id')
+                        ->orWhere('store_id', $store->id);
+                })
                 ->find($shippingMethodId);
         }
 
-        // Default to store's first active shipping method if not specified
+        // Default to first active platform shipping method (or store fallback) if not specified
         if (! $method) {
-            $method = ShippingMethod::where('store_id', $store->id)
-                ->where('is_active', true)
+            $method = ShippingMethod::where('is_active', true)
+                ->where(function ($q) use ($store) {
+                    $q->whereNull('store_id')
+                        ->orWhere('store_id', $store->id);
+                })
+                ->orderByRaw('store_id IS NOT NULL')
                 ->first();
         }
 

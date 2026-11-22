@@ -16,6 +16,7 @@ use App\Models\Promotion;
 use App\Models\PromotionUsage;
 use App\Models\Store;
 use App\Models\User;
+use App\Models\UserNotification;
 use App\Services\Bakong\BakongKhqrService;
 use App\Services\Shipping\ShippingService;
 use Illuminate\Support\Facades\DB;
@@ -316,6 +317,7 @@ class OrderService
                 $parentTotal += $childTotalAmount;
 
                 $childOrders[] = $childOrder;
+                $this->notifySellerNewOrder($childOrder, $parentOrder, $store, $user, count($processedItems));
             }
 
             // 6. Update Parent Order Totals
@@ -775,6 +777,17 @@ class OrderService
                         'parent_order_id' => $parentOrder->id,
                         'child_order_id' => $childOrder->id,
                     ]);
+
+                $storeModel = Store::find($storeId);
+                if ($storeModel) {
+                    $this->notifySellerNewOrder(
+                        $childOrder,
+                        $parentOrder,
+                        $storeModel,
+                        $user,
+                        count($pkg['items'] ?? [])
+                    );
+                }
             }
 
             OrderStatusHistory::create([
@@ -1013,5 +1026,42 @@ class OrderService
                 'changed_by' => $changedBy,
             ]);
         }
+    }
+
+    /**
+     * Send an in-app notification to the store owner when a new customer order is placed.
+     */
+    protected function notifySellerNewOrder(
+        Order $childOrder,
+        Order $parentOrder,
+        Store $store,
+        User $buyer,
+        int $itemCount = 1
+    ): void {
+        if (! $store->user_id) {
+            return;
+        }
+
+        $customerName = $childOrder->customer_name ?: $buyer->name;
+        $amount = number_format((float) $childOrder->total_amount, 2);
+        $qtyLabel = $itemCount === 1 ? '1 item' : "{$itemCount} items";
+        $paymentLabel = $childOrder->payment_method === 'bakong_khqr' ? 'Bakong KHQR' : 'Cash on Delivery';
+
+        UserNotification::notifyUser(
+            (int) $store->user_id,
+            'order',
+            "New order #{$parentOrder->order_number}",
+            "{$customerName} ordered {$qtyLabel} · \${$amount} ({$paymentLabel})",
+            "/seller/orders?search={$parentOrder->order_number}",
+            $buyer->avatar,
+            [
+                'order_id' => $childOrder->id,
+                'order_number' => $parentOrder->order_number,
+                'store_id' => $store->id,
+                'total_amount' => (float) $childOrder->total_amount,
+                'payment_method' => $childOrder->payment_method,
+                'sender_name' => $customerName,
+            ]
+        );
     }
 }

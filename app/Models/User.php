@@ -30,6 +30,7 @@ class User extends Authenticatable
         'avatar',
         'status',
         'email_verified_at',
+        'phone_verified_at',
         'last_active_at',
     ];
 
@@ -47,6 +48,7 @@ class User extends Authenticatable
     {
         return [
             'email_verified_at' => 'datetime',
+            'phone_verified_at' => 'datetime',
             'last_active_at' => 'datetime',
             'password' => 'hashed',
         ];

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\v1\Admin\AdminCategoryController;
 use App\Http\Controllers\Api\v1\Admin\AdminDashboardController;
 use App\Http\Controllers\Api\v1\Admin\AdminDisputeController;
 use App\Http\Controllers\Api\v1\Admin\AdminPlatformSettingController;
+use App\Http\Controllers\Api\v1\Admin\AdminShippingController;
 use App\Http\Controllers\Api\v1\Admin\AdminStoreApplicationController;
 use App\Http\Controllers\Api\v1\Admin\AdminStoreController;
 use App\Http\Controllers\Api\v1\Admin\AdminTicketController;
@@ -38,7 +39,6 @@ use App\Http\Controllers\Api\v1\StoreOwner\StoreProductController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreProfileController;
 use App\Http\Controllers\Api\v1\StoreOwner\StorePromotionController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreReviewController;
-use App\Http\Controllers\Api\v1\StoreOwner\StoreShippingController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreTicketController;
 use App\Http\Controllers\Api\v1\UserController;
 use App\Http\Controllers\Api\v1\WishlistController;
@@ -144,6 +144,8 @@ Route::prefix('v1')->group(function () {
             Route::put('profile', [UserController::class, 'updateProfile']);
             Route::post('avatar', [UserController::class, 'updateAvatar']);
             Route::post('change-password', [UserController::class, 'changePassword']);
+            Route::post('verify/send', [UserController::class, 'sendVerificationCode'])->middleware('throttle:10,1');
+            Route::post('verify/confirm', [UserController::class, 'confirmVerificationCode'])->middleware('throttle:15,1');
             Route::delete('delete-account', [UserController::class, 'deleteAccount']);
         });
 
@@ -189,6 +191,7 @@ Route::prefix('v1')->group(function () {
             Route::get('reviews', [CustomerDashboardController::class, 'reviews']);
             Route::get('tickets', [CustomerDashboardController::class, 'tickets']);
             Route::post('tickets', [CustomerDashboardController::class, 'createTicket']);
+            Route::post('tickets/start', [CustomerDashboardController::class, 'startConversation']);
             Route::post('tickets/bulk-action', [CustomerDashboardController::class, 'bulkTicketAction']);
             Route::post('tickets/mark-all-read', [CustomerDashboardController::class, 'markAllTicketsRead']);
             Route::get('tickets/{id}', [CustomerDashboardController::class, 'showTicket']);
@@ -199,7 +202,9 @@ Route::prefix('v1')->group(function () {
         Route::prefix('notifications')->group(function () {
             Route::get('/', [NotificationController::class, 'index']);
             Route::post('read-all', [NotificationController::class, 'markAllRead']);
+            Route::delete('clear', [NotificationController::class, 'clearAll']);
             Route::post('{id}/read', [NotificationController::class, 'markRead']);
+            Route::delete('{id}', [NotificationController::class, 'destroy']);
         });
 
         // Reports
@@ -252,14 +257,6 @@ Route::prefix('v1')->group(function () {
                     Route::post('renew-token', [StoreBakongController::class, 'renewToken']);
                     Route::get('health', [StoreBakongController::class, 'healthCheck']);
                     Route::get('transactions', [StoreBakongController::class, 'transactions']);
-                });
-
-                // Shipping Methods & Rates
-                Route::prefix('shipping')->group(function () {
-                    Route::get('/', [StoreShippingController::class, 'index']);
-                    Route::post('/', [StoreShippingController::class, 'store']);
-                    Route::put('{id}', [StoreShippingController::class, 'update']);
-                    Route::delete('{id}', [StoreShippingController::class, 'destroy']);
                 });
 
                 // Promotions
@@ -345,6 +342,15 @@ Route::prefix('v1')->group(function () {
                     Route::get('overview', [AdminBakongController::class, 'overview']);
                     Route::get('accounts', [AdminBakongController::class, 'accounts']);
                     Route::get('transactions', [AdminBakongController::class, 'transactions']);
+                });
+
+                // Platform Shipping & Logistics (Root Admin Managed)
+                Route::prefix('shipping')->group(function () {
+                    Route::get('/', [AdminShippingController::class, 'index']);
+                    Route::post('/', [AdminShippingController::class, 'store']);
+                    Route::put('{id}', [AdminShippingController::class, 'update']);
+                    Route::delete('{id}', [AdminShippingController::class, 'destroy']);
+                    Route::put('shipments/{id}', [AdminShippingController::class, 'updateShipment']);
                 });
 
                 // Dynamic Platform Settings

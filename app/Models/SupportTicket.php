@@ -2,7 +2,7 @@
 
 namespace App\Models;
 
-use App\Services\MediaService;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -199,7 +199,7 @@ class SupportTicket extends Model
         }
 
         foreach (array_unique(array_filter($urls)) as $url) {
-            $mediaService->deleteByUrlOrMedia(null, (string) $url);
+            $mediaService->deleteByUrlOrMedia((string) $url);
         }
     }
 }

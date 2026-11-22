@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\SupportTicket;
 use App\Models\SupportTicketMessage;
 use App\Models\UserNotification;
-use App\Services\MediaService;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -18,8 +18,15 @@ class AdminTicketController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $hasContent = function ($q) {
+            $q->where('message', '!=', '')
+                ->orWhereNotNull('attachments')
+                ->orWhereHas('messages');
+        };
+
         $baseQuery = SupportTicket::whereNull('store_id')
-            ->whereNull('staff_deleted_at');
+            ->whereNull('staff_deleted_at')
+            ->where($hasContent);
 
         $stats = [
             'total' => (clone $baseQuery)->count(),
@@ -33,6 +40,7 @@ class AdminTicketController extends Controller
 
         $query = SupportTicket::whereNull('store_id')
             ->whereNull('staff_deleted_at')
+            ->where($hasContent)
             ->with([
                 'user:id,name,email,avatar,last_active_at',
                 'order:id,order_number',

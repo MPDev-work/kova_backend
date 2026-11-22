@@ -11,7 +11,7 @@ use App\Models\SupportTicket;
 use App\Models\SupportTicketMessage;
 use App\Models\User;
 use App\Models\UserNotification;
-use App\Services\MediaService;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -268,6 +268,80 @@ class CustomerDashboardController extends Controller
         }
 
         return $this->createdResponse($ticket, 'Message sent successfully.');
+    }
+
+    /**
+     * Find an existing conversation with a store (or Kova Support) or automatically create a new one.
+     */
+    public function startConversation(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+            'order_id' => ['nullable', 'integer', 'exists:orders,id'],
+        ]);
+
+        $user = $request->user();
+        $store = ! empty($validated['store_id']) ? Store::find($validated['store_id']) : null;
+
+        $ownedOrder = null;
+        if (! empty($validated['order_id'])) {
+            $ownedOrder = Order::where('id', $validated['order_id'])
+                ->where('user_id', $user->id)
+                ->first();
+        }
+
+        $query = SupportTicket::where('user_id', $user->id);
+        if ($store) {
+            $query->where('store_id', $store->id);
+        } else {
+            $query->whereNull('store_id');
+        }
+
+        $ticket = $query->latest('updated_at')->first();
+
+        if ($ticket) {
+            $dirty = false;
+            if ($ticket->customer_deleted_at !== null) {
+                $ticket->customer_deleted_at = null;
+                $dirty = true;
+            }
+            if ($ownedOrder && $ticket->order_id === null) {
+                $ticket->order_id = $ownedOrder->id;
+                $dirty = true;
+            }
+            if ($dirty) {
+                $ticket->save();
+            }
+        } else {
+            $now = now();
+            $ticket = SupportTicket::create([
+                'user_id' => $user->id,
+                'store_id' => $store?->id,
+                'order_id' => $ownedOrder?->id,
+                'ticket_number' => 'TCK-'.date('Ymd').'-'.strtoupper(Str::random(4)),
+                'subject' => $ownedOrder
+                    ? "Order #{$ownedOrder->order_number}"
+                    : ($store ? "Message to {$store->name}" : 'Kova Support'),
+                'message' => '',
+                'attachments' => null,
+                'priority' => 'medium',
+                'status' => 'open',
+                'customer_last_read_at' => $now,
+                'staff_last_read_at' => $now,
+            ]);
+        }
+
+        $ticket->load([
+            'user:id,name,email,avatar,last_active_at',
+            'store:id,user_id,name,slug,logo,is_verified',
+            'store.owner:id,last_active_at',
+            'order:id,order_number',
+            'latestMessage',
+            'messages.user:id,name,avatar',
+        ]);
+        $ticket->attachViewerState($user);
+
+        return $this->successResponse($ticket, 'Conversation ready.');
     }
 
     /**

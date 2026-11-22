@@ -328,6 +328,7 @@ class AuthController extends Controller
             'phone' => $user->phone,
             'avatar' => $user->avatar,
             'email_verified_at' => $user->email_verified_at,
+            'phone_verified_at' => $user->phone_verified_at,
             'created_at' => $user->created_at,
             'roles' => $user->roles->pluck('slug'),
             'store' => $user->store,

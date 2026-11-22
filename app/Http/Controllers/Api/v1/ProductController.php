@@ -82,11 +82,25 @@ class ProductController extends Controller
             $query->where('is_featured', true);
         }
 
-        // Free delivery only (product-level free_shipping OR store free/threshold delivery)
+        // Free delivery only (product-level free_shipping OR platform/store free/threshold delivery)
         if ($request->boolean('free_shipping')) {
-            $query->where(function ($q) {
-                $q->where('free_shipping', true)
-                    ->orWhereHas('store.shippingMethods', function ($sq) {
+            $globalFree = \App\Models\ShippingMethod::whereNull('store_id')
+                ->where('is_active', true)
+                ->where('calculation_type', 'free')
+                ->exists();
+            $minGlobalThreshold = \App\Models\ShippingMethod::whereNull('store_id')
+                ->where('is_active', true)
+                ->whereNotNull('free_shipping_threshold')
+                ->where('free_shipping_threshold', '>', 0)
+                ->min('free_shipping_threshold');
+
+            if (! $globalFree) {
+                $query->where(function ($q) use ($minGlobalThreshold) {
+                    $q->where('free_shipping', true);
+                    if ($minGlobalThreshold !== null) {
+                        $q->orWhereRaw('COALESCE(NULLIF(products.discount_price, 0), products.regular_price) >= ?', [(float) $minGlobalThreshold]);
+                    }
+                    $q->orWhereHas('store.shippingMethods', function ($sq) {
                         $sq->where('is_active', true)
                             ->where(function ($mq) {
                                 $mq->where('calculation_type', 'free')
@@ -97,7 +111,8 @@ class ProductController extends Controller
                                     });
                             });
                     });
-            });
+                });
+            }
         }
 
         // In-stock only

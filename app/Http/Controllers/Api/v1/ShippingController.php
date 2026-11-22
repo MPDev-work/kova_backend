@@ -27,14 +27,18 @@ class ShippingController extends Controller
     }
 
     /**
-     * Get store shipping options for destination province.
+     * Get platform shipping options available for checkout (managed by Root Admin).
      */
     public function storeMethods(int $storeId, Request $request): JsonResponse
     {
         $store = Store::where('status', 'approved')->findOrFail($storeId);
-        $methods = ShippingMethod::where('store_id', $store->id)
-            ->where('is_active', true)
+        $methods = ShippingMethod::where('is_active', true)
+            ->where(function ($q) use ($store) {
+                $q->whereNull('store_id')
+                    ->orWhere('store_id', $store->id);
+            })
             ->with(['rates' => fn ($q) => $q->where('is_active', true)])
+            ->orderByRaw('store_id IS NOT NULL')
             ->get();
 
         return $this->successResponse($methods);

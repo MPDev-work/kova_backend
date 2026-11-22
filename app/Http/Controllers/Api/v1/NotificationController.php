@@ -58,4 +58,27 @@ class NotificationController extends Controller
 
         return $this->successResponse(null, 'All notifications marked as read.');
     }
+
+    /**
+     * Delete a single notification for the authenticated user.
+     */
+    public function destroy(int $id, Request $request): JsonResponse
+    {
+        $notification = UserNotification::where('user_id', $request->user()->id)
+            ->findOrFail($id);
+
+        $notification->delete();
+
+        return $this->successResponse(null, 'Notification deleted.');
+    }
+
+    /**
+     * Clear (delete) all notifications for the authenticated user.
+     */
+    public function clearAll(Request $request): JsonResponse
+    {
+        UserNotification::where('user_id', $request->user()->id)->delete();
+
+        return $this->successResponse(null, 'All notifications cleared.');
+    }
 }

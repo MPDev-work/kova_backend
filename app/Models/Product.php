@@ -118,10 +118,33 @@ class Product extends Model
         return (float) $this->regular_price;
     }
 
+    protected static ?\Illuminate\Database\Eloquent\Collection $cachedGlobalShippingMethods = null;
+
     public function getHasFreeDeliveryAttribute(): bool
     {
         if ((bool) $this->free_shipping) {
             return true;
+        }
+
+        $effectivePrice = $this->effective_price;
+
+        if (self::$cachedGlobalShippingMethods === null) {
+            self::$cachedGlobalShippingMethods = ShippingMethod::whereNull('store_id')
+                ->where('is_active', true)
+                ->get(['id', 'calculation_type', 'free_shipping_threshold', 'is_active']);
+        }
+
+        foreach (self::$cachedGlobalShippingMethods as $method) {
+            if ($method->calculation_type === 'free') {
+                return true;
+            }
+            if (
+                $method->free_shipping_threshold !== null
+                && (float) $method->free_shipping_threshold > 0
+                && $effectivePrice >= (float) $method->free_shipping_threshold
+            ) {
+                return true;
+            }
         }
 
         if (
@@ -129,7 +152,6 @@ class Product extends Model
             && $this->store
             && $this->store->relationLoaded('shippingMethods')
         ) {
-            $effectivePrice = $this->effective_price;
             foreach ($this->store->shippingMethods as $method) {
                 if (! $method->is_active) {
                     continue;
