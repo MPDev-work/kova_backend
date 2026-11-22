@@ -57,6 +57,8 @@ Route::prefix('v1')->group(function () {
         Route::middleware('throttle:20,1')->group(function () {
             Route::post('register', [AuthController::class, 'register']);
             Route::post('login', [AuthController::class, 'login']);
+            Route::post('login/verify', [AuthController::class, 'verifyLoginOtp']);
+            Route::post('login/resend', [AuthController::class, 'resendLoginOtp']);
             Route::post('google', [AuthController::class, 'googleAuth']);
             Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
             Route::post('reset-password', [AuthController::class, 'resetPassword']);

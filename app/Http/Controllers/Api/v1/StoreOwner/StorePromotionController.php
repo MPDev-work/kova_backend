@@ -39,7 +39,7 @@ class StorePromotionController extends Controller
 
         $validated = $request->validate([
             'code' => ['required', 'string', 'max:50', 'unique:promotions,code'],
-            'name' => ['required', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:500'],
             'discount_type' => ['required', 'string', 'in:percentage,fixed_amount'],
             'discount_value' => $discountValueRules,
@@ -69,6 +69,7 @@ class StorePromotionController extends Controller
         $promotion = Promotion::create(array_merge($validated, [
             'store_id' => $store->id,
             'code' => strtoupper(trim($validated['code'])),
+            'name' => trim((string) ($validated['name'] ?? '')),
             'start_date' => $startAt,
             'end_date' => $endAt,
             'is_active' => $validated['is_active'] ?? true,
@@ -93,7 +94,7 @@ class StorePromotionController extends Controller
 
         $validated = $request->validate([
             'code' => ['sometimes', 'string', 'max:50', 'unique:promotions,code,'.$promotion->id],
-            'name' => ['sometimes', 'string', 'max:255'],
+            'name' => ['nullable', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:500'],
             'discount_type' => ['sometimes', 'string', 'in:percentage,fixed_amount'],
             'discount_value' => ['sometimes', 'numeric', 'min:0.01'],
@@ -117,6 +118,9 @@ class StorePromotionController extends Controller
             ], 422);
         }
 
+        if (array_key_exists('name', $validated)) {
+            $validated['name'] = trim((string) ($validated['name'] ?? ''));
+        }
         if (array_key_exists('start_date', $validated) && $validated['start_date']) {
             $validated['start_date'] = Carbon::parse($validated['start_date'])->utc();
         }

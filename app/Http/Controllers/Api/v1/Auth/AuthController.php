@@ -5,12 +5,15 @@ namespace App\Http\Controllers\Api\v1\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\RegisterRequest;
+use App\Mail\LoginVerificationCodeMail;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\Store;
 use App\Models\StoreApplication;
 use App\Models\User;
 use App\Services\Auth\GoogleAuthService;
+use App\Services\Notification\PhoneNumberService;
+use App\Services\Notification\SmsOtpService;
 use App\Services\Notification\TelegramNotificationService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
@@ -18,6 +21,8 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -26,7 +31,9 @@ class AuthController extends Controller
 {
     public function __construct(
         protected TelegramNotificationService $notificationService,
-        protected GoogleAuthService $googleAuthService
+        protected GoogleAuthService $googleAuthService,
+        protected PhoneNumberService $phoneNumberService,
+        protected SmsOtpService $smsOtpService
     ) {}
 
     /**
@@ -37,11 +44,16 @@ class AuthController extends Controller
         $validated = $request->validated();
         $targetRole = $validated['role'] ?? 'customer';
 
-        $user = DB::transaction(function () use ($validated, $targetRole) {
+        $phoneService = app(PhoneNumberService::class);
+        $rawPhone = isset($validated['phone']) ? trim((string) $validated['phone']) : null;
+        $phoneE164 = $rawPhone ? $phoneService->normalize($rawPhone) : null;
+
+        $user = DB::transaction(function () use ($validated, $targetRole, $rawPhone, $phoneE164) {
             $user = User::create([
                 'name' => $validated['name'],
                 'email' => strtolower($validated['email']),
-                'phone' => $validated['phone'] ?? null,
+                'phone' => $rawPhone ?: null,
+                'phone_e164' => $phoneE164,
                 'password' => Hash::make($validated['password']),
                 'status' => 'active',
             ]);
@@ -54,11 +66,22 @@ class AuthController extends Controller
             }
 
             if ($targetRole === 'store_owner' && ! empty($validated['store_name'])) {
+                $addressParts = array_values(array_filter([
+                    trim((string) ($validated['commune'] ?? '')),
+                    trim((string) ($validated['district'] ?? '')),
+                    trim((string) ($validated['province'] ?? '')),
+                ]));
+                $resolvedAddress = $validated['store_address'] ?? (! empty($addressParts) ? implode(', ', $addressParts) : null);
+
                 $application = StoreApplication::create([
                     'user_id' => $user->id,
                     'store_name' => $validated['store_name'],
                     'store_description' => $validated['store_description'] ?? null,
-                    'store_address' => $validated['store_address'] ?? null,
+                    'store_address' => $resolvedAddress,
+                    'province' => $validated['province'] ?? null,
+                    'district' => $validated['district'] ?? null,
+                    'commune' => $validated['commune'] ?? null,
+                    'google_maps_url' => $validated['google_maps_url'] ?? null,
                     'phone' => $validated['phone'] ?? 'N/A',
                     'email' => $validated['email'],
                     'status' => 'pending',
@@ -69,7 +92,11 @@ class AuthController extends Controller
                     'name' => $validated['store_name'],
                     'slug' => Str::slug($validated['store_name']).'-'.Str::random(4),
                     'description' => $validated['store_description'] ?? null,
-                    'address' => $validated['store_address'] ?? null,
+                    'address' => $resolvedAddress,
+                    'province' => $validated['province'] ?? null,
+                    'district' => $validated['district'] ?? null,
+                    'commune' => $validated['commune'] ?? null,
+                    'google_maps_url' => $validated['google_maps_url'] ?? null,
                     'phone' => $validated['phone'] ?? null,
                     'email' => $validated['email'],
                     'status' => 'pending',
@@ -97,16 +124,38 @@ class AuthController extends Controller
     }
 
     /**
-     * User login.
+     * Step 1: Validate email/phone + password and dispatch a 6-digit login OTP.
      */
     public function login(LoginRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $user = User::where('email', strtolower($validated['email']))->first();
+        $identifier = trim((string) ($validated['identifier'] ?? $validated['email'] ?? ''));
+
+        if ($identifier === '') {
+            return $this->errorResponse('Please enter your email address or phone number.', [
+                'identifier' => ['An email address or phone number is required.'],
+            ], 422);
+        }
+
+        $isEmailLogin = str_contains($identifier, '@');
+        $user = null;
+
+        if ($isEmailLogin) {
+            $user = User::where('email', strtolower($identifier))->first();
+        } else {
+            $normalizedPhone = $this->phoneNumberService->normalize($identifier);
+            if ($normalizedPhone !== null) {
+                $user = User::where('phone_e164', $normalizedPhone)
+                    ->orWhere('phone', $identifier)
+                    ->first();
+            } else {
+                $user = User::where('phone', $identifier)->first();
+            }
+        }
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
-            return $this->errorResponse('Invalid email or password credentials.', [
-                'email' => ['These credentials do not match our records.'],
+            return $this->errorResponse('Invalid email/phone or password credentials.', [
+                'identifier' => ['These credentials do not match our records.'],
             ], 422);
         }
 
@@ -114,19 +163,303 @@ class AuthController extends Controller
             return $this->errorResponse("Your account is currently {$user->status}. Please contact support.", null, 403);
         }
 
+        $channel = $isEmailLogin ? 'email' : 'phone';
+        $target = $this->resolveUserChannelTarget($user, $channel);
+
+        if ($target === null) {
+            return $this->errorResponse(
+                $channel === 'phone'
+                    ? 'This account does not have a valid phone number on file.'
+                    : 'This account does not have a valid email address on file.',
+                null,
+                422
+            );
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $challengeToken = Str::random(64);
+        $expiresAt = now()->addMinutes(10);
+
+        DB::table('login_challenges')
+            ->where('user_id', $user->id)
+            ->delete();
+
+        $challengeId = DB::table('login_challenges')->insertGetId([
+            'user_id' => $user->id,
+            'challenge_token' => $challengeToken,
+            'channel' => $channel,
+            'target' => $target,
+            'code_hash' => Hash::make($code),
+            'attempts' => 0,
+            'expires_at' => $expiresAt,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $delivery = $this->deliverLoginOtp($user, $channel, $target, $code);
+        if (! $delivery['sent']) {
+            DB::table('login_challenges')->where('id', $challengeId)->delete();
+
+            return $this->errorResponse(
+                $delivery['error'] ?? 'Unable to send verification code right now.',
+                null,
+                503
+            );
+        }
+
+        return $this->successResponse([
+            'requires_verification' => true,
+            'challenge_token' => $challengeToken,
+            'channel' => $channel,
+            'masked_target' => $this->maskTarget($channel, $target),
+            'available_channels' => $this->availableVerificationChannels($user),
+            'expires_in_seconds' => 600,
+        ], $channel === 'email'
+            ? 'Verification code sent to your email address.'
+            : 'Verification code sent to your phone number.');
+    }
+
+    /**
+     * Step 2: Verify the 6-digit login OTP and issue Sanctum access token.
+     */
+    public function verifyLoginOtp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge_token' => ['required', 'string', 'max:100'],
+            'code' => ['required', 'string', 'digits:6'],
+            'device_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $challenge = DB::table('login_challenges')
+            ->where('challenge_token', $validated['challenge_token'])
+            ->first();
+
+        if (! $challenge) {
+            return $this->errorResponse('This verification session has expired. Please sign in again.', null, 422);
+        }
+
+        if (now()->gt($challenge->expires_at)) {
+            DB::table('login_challenges')->where('id', $challenge->id)->delete();
+
+            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
+        }
+
+        if ((int) $challenge->attempts >= 5) {
+            DB::table('login_challenges')->where('id', $challenge->id)->delete();
+
+            return $this->errorResponse('Too many incorrect attempts. Please sign in again to get a new code.', null, 429);
+        }
+
+        if (! Hash::check($validated['code'], $challenge->code_hash)) {
+            $nextAttempts = (int) $challenge->attempts + 1;
+            if ($nextAttempts >= 5) {
+                DB::table('login_challenges')->where('id', $challenge->id)->delete();
+
+                return $this->errorResponse('Too many incorrect attempts. Please sign in again to get a new code.', [
+                    'code' => ['Too many incorrect attempts.'],
+                ], 429);
+            }
+
+            DB::table('login_challenges')
+                ->where('id', $challenge->id)
+                ->update([
+                    'attempts' => $nextAttempts,
+                    'updated_at' => now(),
+                ]);
+
+            return $this->errorResponse('Invalid verification code. Please check and try again.', [
+                'code' => ['The verification code is incorrect.'],
+            ], 422);
+        }
+
+        $user = User::find($challenge->user_id);
+        if (! $user || $user->status !== 'active') {
+            DB::table('login_challenges')->where('id', $challenge->id)->delete();
+
+            return $this->errorResponse('This account is no longer active.', null, 403);
+        }
+
+        DB::table('login_challenges')->where('id', $challenge->id)->delete();
+
+        $updates = ['last_active_at' => now()];
+        if ($challenge->channel === 'email' && $user->email_verified_at === null) {
+            $updates['email_verified_at'] = now();
+        }
+        if ($challenge->channel === 'phone' && $user->phone_verified_at === null) {
+            $updates['phone_verified_at'] = now();
+        }
+
         $user->timestamps = false;
-        $user->forceFill(['last_active_at' => now()])->save();
+        $user->forceFill($updates)->save();
         $user->timestamps = true;
 
         $user->load(['roles', 'store']);
         $token = $user->createToken($validated['device_name'] ?? 'auth-token')->plainTextToken;
 
-        AuditLog::log('user_logged_in', User::class, $user->id, $user->store?->id, null, null, $user->id);
+        AuditLog::log('user_logged_in', User::class, $user->id, $user->store?->id, null, [
+            'verified_via' => $challenge->channel,
+        ], $user->id);
 
         return $this->successResponse([
             'user' => $this->formatUser($user),
             'token' => $token,
         ], 'Login successful.');
+    }
+
+    /**
+     * Resend or switch channel for an active login OTP challenge.
+     */
+    public function resendLoginOtp(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'challenge_token' => ['required', 'string', 'max:100'],
+            'channel' => ['nullable', 'string', 'in:email,phone'],
+        ]);
+
+        $challenge = DB::table('login_challenges')
+            ->where('challenge_token', $validated['challenge_token'])
+            ->first();
+
+        if (! $challenge) {
+            return $this->errorResponse('Your sign-in session expired. Please enter your credentials again.', null, 422);
+        }
+
+        $user = User::find($challenge->user_id);
+        if (! $user || $user->status !== 'active') {
+            DB::table('login_challenges')->where('id', $challenge->id)->delete();
+
+            return $this->errorResponse('This account is no longer active.', null, 403);
+        }
+
+        $channel = $validated['channel'] ?? $challenge->channel;
+        $target = $this->resolveUserChannelTarget($user, $channel);
+
+        if ($target === null) {
+            return $this->errorResponse(
+                $channel === 'phone'
+                    ? 'No phone number is linked to this account.'
+                    : 'No email address is linked to this account.',
+                null,
+                422
+            );
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $delivery = $this->deliverLoginOtp($user, $channel, $target, $code);
+
+        if (! $delivery['sent']) {
+            return $this->errorResponse(
+                $delivery['error'] ?? 'Unable to resend verification code right now.',
+                null,
+                503
+            );
+        }
+
+        DB::table('login_challenges')
+            ->where('id', $challenge->id)
+            ->update([
+                'channel' => $channel,
+                'target' => $target,
+                'code_hash' => Hash::make($code),
+                'attempts' => 0,
+                'expires_at' => now()->addMinutes(10),
+                'updated_at' => now(),
+            ]);
+
+        return $this->successResponse([
+            'requires_verification' => true,
+            'challenge_token' => $challenge->challenge_token,
+            'channel' => $channel,
+            'masked_target' => $this->maskTarget($channel, $target),
+            'available_channels' => $this->availableVerificationChannels($user),
+            'expires_in_seconds' => 600,
+        ], $channel === 'email'
+            ? 'A new verification code has been sent to your email.'
+            : 'A new verification code has been sent to your phone.');
+    }
+
+    /**
+     * Resolve normalized destination for a user's login verification channel.
+     */
+    protected function resolveUserChannelTarget(User $user, string $channel): ?string
+    {
+        if ($channel === 'email') {
+            $email = trim((string) ($user->email ?? ''));
+
+            return $email !== '' ? strtolower($email) : null;
+        }
+
+        $rawPhone = $user->phone_e164 ?: $user->phone;
+
+        return $this->phoneNumberService->normalize($rawPhone);
+    }
+
+    /**
+     * List available verification channels on the user account.
+     *
+     * @return array<int, string>
+     */
+    protected function availableVerificationChannels(User $user): array
+    {
+        $channels = [];
+        if ($this->resolveUserChannelTarget($user, 'email') !== null) {
+            $channels[] = 'email';
+        }
+        if ($this->resolveUserChannelTarget($user, 'phone') !== null) {
+            $channels[] = 'phone';
+        }
+
+        return $channels;
+    }
+
+    /**
+     * Deliver a 6-digit login verification code via email or SMS.
+     *
+     * @return array{sent: bool, error?: string}
+     */
+    protected function deliverLoginOtp(User $user, string $channel, string $target, string $code): array
+    {
+        if ($channel === 'email') {
+            try {
+                Mail::to($target)->send(new LoginVerificationCodeMail($user, $code, 10));
+
+                return ['sent' => true];
+            } catch (\Throwable $e) {
+                Log::warning('Login email OTP delivery failed: '.$e->getMessage());
+
+                return [
+                    'sent' => false,
+                    'error' => 'Unable to send verification email right now. Please try again shortly.',
+                ];
+            }
+        }
+
+        $result = $this->smsOtpService->sendOtp($target, $code);
+
+        return [
+            'sent' => $result['sent'],
+            'error' => $result['error'] ?? null,
+        ];
+    }
+
+    /**
+     * Mask email or phone target for safe display on the OTP screen.
+     */
+    protected function maskTarget(string $channel, string $target): string
+    {
+        if ($channel === 'email' && str_contains($target, '@')) {
+            [$local, $domain] = explode('@', $target, 2);
+            $visible = substr($local, 0, min(2, strlen($local)));
+
+            return $visible.'***@'.$domain;
+        }
+
+        $len = strlen($target);
+        if ($len <= 6) {
+            return $target;
+        }
+
+        return substr($target, 0, 4).' •••• '.substr($target, -3);
     }
 
     /**

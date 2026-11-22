@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\v1;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Services\Cloudinary\MediaService;
+use App\Services\Notification\PhoneNumberService;
+use App\Services\Notification\SmsOtpService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +18,9 @@ use Illuminate\Validation\Rules\Password as PasswordRule;
 class UserController extends Controller
 {
     public function __construct(
-        protected MediaService $mediaService
+        protected MediaService $mediaService,
+        protected PhoneNumberService $phoneNumberService,
+        protected SmsOtpService $smsOtpService
     ) {}
 
     public function profile(Request $request): JsonResponse
@@ -48,8 +52,26 @@ class UserController extends Controller
 
         if (array_key_exists('phone', $validated)) {
             $newPhone = trim((string) ($validated['phone'] ?? '')) ?: null;
+
+            if ($newPhone !== null) {
+                $normalized = $this->phoneNumberService->normalize($newPhone);
+                if ($normalized === null) {
+                    return $this->errorResponse('Please enter a valid phone number.', [
+                        'phone' => ['Please enter a valid phone number (e.g. 012 345 678 or +855 12 345 678).'],
+                    ], 422);
+                }
+                if ($this->phoneNumberService->isTakenByAnotherUser($normalized, $user->id)) {
+                    return $this->errorResponse('This phone number is already used by another account.', [
+                        'phone' => ['This phone number is already used by another account.'],
+                    ], 422);
+                }
+                $validated['phone_e164'] = $normalized;
+            } else {
+                $validated['phone_e164'] = null;
+            }
+
             $validated['phone'] = $newPhone;
-            if ($newPhone !== $user->phone) {
+            if ($validated['phone_e164'] !== $user->phone_e164) {
                 $user->phone_verified_at = null;
             }
         }
@@ -77,6 +99,7 @@ class UserController extends Controller
         ]);
 
         $channel = $validated['channel'];
+        $phoneE164 = null;
 
         if ($channel === 'email') {
             if ($user->email_verified_at !== null) {
@@ -94,16 +117,24 @@ class UserController extends Controller
                 ], 422);
             }
 
-            if ($phoneInput !== $user->phone) {
-                $user->phone = $phoneInput;
-                $user->phone_verified_at = null;
-                $user->save();
+            $phoneE164 = $this->phoneNumberService->normalize($phoneInput);
+            if ($phoneE164 === null) {
+                return $this->errorResponse('Please enter a valid phone number.', [
+                    'phone' => ['Please enter a valid phone number (e.g. 012 345 678 or +855 12 345 678).'],
+                ], 422);
             }
 
-            if ($user->phone_verified_at !== null) {
+            if ($this->phoneNumberService->isTakenByAnotherUser($phoneE164, $user->id)) {
+                return $this->errorResponse('This phone number is already used by another account.', [
+                    'phone' => ['This phone number is already used by another account.'],
+                ], 422);
+            }
+
+            if ($user->phone_verified_at !== null && $user->phone_e164 === $phoneE164) {
                 return $this->successResponse(['already_verified' => true], 'Phone number is already verified.');
             }
-            $target = $phoneInput;
+
+            $target = $phoneE164;
         }
 
         $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -114,7 +145,7 @@ class UserController extends Controller
             ->where('channel', $channel)
             ->delete();
 
-        DB::table('user_verification_codes')->insert([
+        $codeRowId = DB::table('user_verification_codes')->insertGetId([
             'user_id' => $user->id,
             'channel' => $channel,
             'target' => $target,
@@ -133,19 +164,29 @@ class UserController extends Controller
                     }
                 );
             } catch (\Throwable $e) {
+                DB::table('user_verification_codes')->where('id', $codeRowId)->delete();
                 Log::warning('Email OTP delivery failed: '.$e->getMessage());
+
+                return $this->errorResponse('Unable to send verification email right now. Please try again later.', null, 503);
+            }
+        } else {
+            $delivery = $this->smsOtpService->sendOtp($phoneE164, $code);
+            if (! $delivery['sent']) {
+                DB::table('user_verification_codes')->where('id', $codeRowId)->delete();
+
+                return $this->errorResponse(
+                    $delivery['error'] ?? 'Unable to send SMS verification code right now.',
+                    ['phone' => [$delivery['error'] ?? 'Unable to send SMS verification code.']],
+                    503
+                );
             }
         }
-
-        Log::info("Kova {$channel} verification code for user #{$user->id} ({$target}): {$code}");
 
         return $this->successResponse([
             'channel' => $channel,
             'target' => $target,
             'expires_in_seconds' => 600,
-        ], $channel === 'email'
-            ? "Verification code sent to {$target}."
-            : "Verification code sent to {$target}.");
+        ], "Verification code sent to {$target}.");
     }
 
     /**
@@ -191,7 +232,15 @@ class UserController extends Controller
         if ($channel === 'email') {
             $user->email_verified_at = now();
         } else {
-            $user->phone = $record->target;
+            $normalized = $this->phoneNumberService->normalize($record->target);
+            if ($normalized === null || $this->phoneNumberService->isTakenByAnotherUser($normalized, $user->id)) {
+                return $this->errorResponse('This phone number is already used by another account.', [
+                    'phone' => ['This phone number is already used by another account.'],
+                ], 422);
+            }
+
+            $user->phone = $normalized;
+            $user->phone_e164 = $normalized;
             $user->phone_verified_at = now();
         }
         $user->save();
@@ -269,6 +318,8 @@ class UserController extends Controller
         $oldAvatar = $user->avatar;
         $user->status = 'deleted';
         $user->avatar = null;
+        $user->phone = null;
+        $user->phone_e164 = null;
         $user->save();
         $user->tokens()->delete();
         $user->delete();

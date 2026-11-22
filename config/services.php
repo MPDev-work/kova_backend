@@ -45,4 +45,24 @@ return [
         'url' => env('FRONTEND_URL', 'http://localhost:5173'),
     ],
 
+    'sms' => [
+        'driver' => env('SMS_DRIVER', ''),
+        'plasgate' => [
+            'url' => env('PLASGATE_API_URL', 'https://cloudapi.plasgate.com/rest/send'),
+            'private_key' => env('PLASGATE_PRIVATE_KEY'),
+            'secret' => env('PLASGATE_SECRET'),
+            'sender' => env('PLASGATE_SENDER', 'Kova'),
+        ],
+        'twilio' => [
+            'sid' => env('TWILIO_ACCOUNT_SID'),
+            'token' => env('TWILIO_AUTH_TOKEN'),
+            'from' => env('TWILIO_FROM'),
+        ],
+        'vonage' => [
+            'api_key' => env('VONAGE_API_KEY'),
+            'api_secret' => env('VONAGE_API_SECRET'),
+            'from' => env('VONAGE_FROM', 'Kova'),
+        ],
+    ],
+
 ];

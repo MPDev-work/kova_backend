@@ -55,6 +55,10 @@ class StoreApplicationController extends Controller
             'store_name' => ['required', 'string', 'max:255'],
             'store_description' => ['nullable', 'string', 'max:1000'],
             'store_address' => ['required', 'string', 'max:255'],
+            'province' => ['nullable', 'string', 'max:100'],
+            'district' => ['nullable', 'string', 'max:100'],
+            'commune' => ['nullable', 'string', 'max:100'],
+            'google_maps_url' => ['nullable', 'url', 'max:1000'],
             'phone' => ['required', 'string', 'max:20'],
             'email' => ['required', 'email', 'max:255'],
             'business_registration_number' => ['nullable', 'string', 'max:100'],
@@ -69,6 +73,10 @@ class StoreApplicationController extends Controller
             'store_name' => $validated['store_name'],
             'store_description' => $validated['store_description'] ?? null,
             'store_address' => $validated['store_address'],
+            'province' => $validated['province'] ?? null,
+            'district' => $validated['district'] ?? null,
+            'commune' => $validated['commune'] ?? null,
+            'google_maps_url' => $validated['google_maps_url'] ?? null,
             'phone' => $validated['phone'],
             'email' => $validated['email'],
             'business_registration_number' => $validated['business_registration_number'] ?? null,
@@ -86,6 +94,10 @@ class StoreApplicationController extends Controller
         }
         $store->description = $validated['store_description'] ?? null;
         $store->address = $validated['store_address'];
+        $store->province = $validated['province'] ?? null;
+        $store->district = $validated['district'] ?? null;
+        $store->commune = $validated['commune'] ?? null;
+        $store->google_maps_url = $validated['google_maps_url'] ?? null;
         $store->phone = $validated['phone'];
         $store->email = $validated['email'];
         $store->status = $autoApprove ? 'approved' : 'pending';

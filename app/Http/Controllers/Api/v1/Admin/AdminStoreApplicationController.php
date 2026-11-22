@@ -78,6 +78,18 @@ class AdminStoreApplicationController extends Controller
             $store->status = 'approved';
             $store->is_verified = true;
             $store->address = $application->store_address;
+            if ($application->province) {
+                $store->province = $application->province;
+            }
+            if ($application->district) {
+                $store->district = $application->district;
+            }
+            if ($application->commune) {
+                $store->commune = $application->commune;
+            }
+            if ($application->google_maps_url) {
+                $store->google_maps_url = $application->google_maps_url;
+            }
             $store->phone = $application->phone;
             $store->email = $application->email;
             $store->save();

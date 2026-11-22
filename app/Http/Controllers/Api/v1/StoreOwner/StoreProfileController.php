@@ -37,6 +37,10 @@ class StoreProfileController extends Controller
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'address' => ['nullable', 'string', 'max:255'],
+            'province' => ['nullable', 'string', 'max:100'],
+            'district' => ['nullable', 'string', 'max:100'],
+            'commune' => ['nullable', 'string', 'max:100'],
+            'google_maps_url' => ['nullable', 'url', 'max:1000'],
             'phone' => ['nullable', 'string', 'max:20'],
             'email' => ['nullable', 'email', 'max:255'],
             'social_links' => ['nullable', 'array'],
@@ -44,6 +48,19 @@ class StoreProfileController extends Controller
             'announcements' => ['nullable', 'string', 'max:1000'],
             'policies' => ['nullable', 'string', 'max:5000'],
         ]);
+
+        if (
+            array_key_exists('province', $validated) ||
+            array_key_exists('district', $validated) ||
+            array_key_exists('commune', $validated)
+        ) {
+            $parts = array_values(array_filter([
+                trim((string) ($validated['commune'] ?? $store->commune ?? '')),
+                trim((string) ($validated['district'] ?? $store->district ?? '')),
+                trim((string) ($validated['province'] ?? $store->province ?? '')),
+            ]));
+            $validated['address'] = ! empty($parts) ? implode(', ', $parts) : ($validated['address'] ?? null);
+        }
 
         if (isset($validated['name']) && $validated['name'] !== $store->name) {
             $validated['slug'] = Str::slug($validated['name']).'-'.Str::random(4);
