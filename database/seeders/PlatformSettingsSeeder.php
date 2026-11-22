@@ -36,10 +36,6 @@ class PlatformSettingsSeeder extends Seeder
             ['key' => 'telegram_bot_token', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Telegram Bot API Token'],
             ['key' => 'telegram_admin_chat_id', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Telegram Admin Chat ID for platform notifications'],
             ['key' => 'telegram_notifications_enabled', 'value' => 'false', 'group' => 'notification', 'type' => 'boolean', 'is_public' => false, 'description' => 'Enable Telegram notifications'],
-
-            // Bakong Global Defaults
-            ['key' => 'bakong_environment', 'value' => 'sit', 'group' => 'financial', 'type' => 'string', 'is_public' => false, 'description' => 'Bakong environment (sit or production)'],
-            ['key' => 'bakong_api_url', 'value' => 'https://api-bakong.nbc.gov.kh', 'group' => 'financial', 'type' => 'string', 'is_public' => false, 'description' => 'Bakong API URL'],
         ];
 
         foreach ($settings as $setting) {

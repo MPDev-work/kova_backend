@@ -21,16 +21,18 @@ class BakongTokenService
     public function connectStoreBakong(
         Store $store,
         string $bakongAccountId,
-        string $registeredEmail,
+        ?string $registeredEmail,
         ?string $apiToken,
         string $merchantName,
         string $merchantCity = 'Phnom Penh',
         ?string $merchantCategoryCode = null
     ): BakongAccount {
-        // Find or create BakongAccount for store (keep existing stored token if not replacing)
+        // Find or create BakongAccount for store (platform token is managed centrally by Root Admin)
         $bakongAccount = BakongAccount::firstOrNew(['store_id' => $store->id]);
         $bakongAccount->bakong_account_id = trim($bakongAccountId);
-        $bakongAccount->registered_email = trim($registeredEmail);
+        if ($registeredEmail !== null && trim($registeredEmail) !== '') {
+            $bakongAccount->registered_email = trim($registeredEmail);
+        }
         $bakongAccount->merchant_name = trim($merchantName);
         $bakongAccount->merchant_city = trim($merchantCity) ?: 'Phnom Penh';
         $bakongAccount->merchant_category_code = $merchantCategoryCode ? trim($merchantCategoryCode) : null;
@@ -38,8 +40,8 @@ class BakongTokenService
             $bakongAccount->setToken(trim($apiToken));
             $bakongAccount->token_expires_at = $this->extractJwtExpiry($apiToken) ?? now()->addDays(90);
         } elseif (! $bakongAccount->token_expires_at) {
-            $existing = $bakongAccount->getDecryptedToken();
-            $bakongAccount->token_expires_at = $existing ? ($this->extractJwtExpiry($existing) ?? now()->addDays(90)) : now()->addDays(90);
+            $effective = $this->bakongService->resolveEffectiveToken($bakongAccount);
+            $bakongAccount->token_expires_at = $effective ? ($this->extractJwtExpiry($effective) ?? now()->addDays(90)) : null;
         }
         $bakongAccount->connection_status = 'connected';
         $bakongAccount->last_checked_at = now();
@@ -151,14 +153,14 @@ class BakongTokenService
      */
     public function checkConnectionHealth(BakongAccount $account): array
     {
-        $token = $account->getDecryptedToken();
+        $token = $this->bakongService->resolveEffectiveToken($account);
         if (empty($token)) {
             $account->connection_status = 'invalid';
             $account->save();
 
             return [
                 'status' => 'invalid',
-                'message' => 'Token is missing or corrupted.',
+                'message' => 'Platform Bakong API token has not been configured by the administrator yet.',
             ];
         }
 

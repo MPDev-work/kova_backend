@@ -126,6 +126,21 @@ class CartService
     }
 
     /**
+     * Remove multiple selected items from cart.
+     *
+     * @param  array<int, int>  $cartItemIds
+     */
+    public function removeItems(Cart $cart, array $cartItemIds): int
+    {
+        $ids = array_values(array_unique(array_map('intval', $cartItemIds)));
+        if (empty($ids)) {
+            return 0;
+        }
+
+        return CartItem::where('cart_id', $cart->id)->whereIn('id', $ids)->delete();
+    }
+
+    /**
      * Clear all items in cart.
      */
     public function clearCart(Cart $cart): bool

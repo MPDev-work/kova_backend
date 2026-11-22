@@ -85,7 +85,13 @@ class BakongTransactionService
                 ]);
 
                 // 4. Remove paid items from the customer's shopping cart now that payment is completed
-                if ($childOrder->user_id) {
+                // (Skip cart cleanup for direct Buy Now orders so the customer's existing cart stays untouched.)
+                $checkoutSession = $lockedTransaction->checkout_session_id
+                    ? CheckoutSession::find($lockedTransaction->checkout_session_id)
+                    : null;
+                $isBuyNowCheckout = (bool) ($checkoutSession?->checkout_snapshot['is_buy_now'] ?? false);
+
+                if ($childOrder->user_id && ! $isBuyNowCheckout) {
                     $cart = Cart::where('user_id', $childOrder->user_id)->first();
                     if ($cart) {
                         $childOrder->loadMissing('items');

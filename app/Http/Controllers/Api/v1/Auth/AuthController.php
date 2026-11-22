@@ -46,7 +46,9 @@ class AuthController extends Controller
                 'status' => 'active',
             ]);
 
-            $role = Role::where('slug', $targetRole)->first();
+            // Applicants remain customers until Root Admin approves their store application
+            $initialRoleSlug = $targetRole === 'store_owner' ? 'customer' : $targetRole;
+            $role = Role::where('slug', $initialRoleSlug)->first();
             if ($role) {
                 $user->roles()->attach($role->id);
             }

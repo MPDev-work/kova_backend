@@ -36,10 +36,20 @@ class CheckoutController extends Controller
             'coupon_code' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:500'],
             'shipping_methods' => ['nullable', 'array'], // [store_id => method_id]
+            'cart_item_ids' => ['nullable', 'array'],
+            'cart_item_ids.*' => ['integer', 'min:1'],
+            'buy_now_item' => ['nullable', 'array'],
+            'buy_now_item.product_id' => ['required_with:buy_now_item', 'integer', 'exists:products,id'],
+            'buy_now_item.variant_id' => ['nullable', 'integer', 'exists:product_variants,id'],
+            'buy_now_item.quantity' => ['required_with:buy_now_item', 'integer', 'min:1', 'max:100'],
         ]);
 
         $user = $request->user();
         $billingAddress = $validated['billing_address'] ?? $validated['shipping_address'];
+        $cartItemIds = ! empty($validated['cart_item_ids'])
+            ? array_values(array_unique(array_map('intval', $validated['cart_item_ids'])))
+            : null;
+        $buyNowItem = $validated['buy_now_item'] ?? null;
 
         if ($validated['payment_method'] === 'bakong_khqr') {
             $result = $this->orderService->initiateKhqrCheckoutSession(
@@ -48,7 +58,9 @@ class CheckoutController extends Controller
                 $billingAddress,
                 $validated['coupon_code'] ?? null,
                 $validated['notes'] ?? null,
-                $validated['shipping_methods'] ?? []
+                $validated['shipping_methods'] ?? [],
+                $cartItemIds,
+                $buyNowItem
             );
 
             $session = $result['session'];
@@ -83,7 +95,9 @@ class CheckoutController extends Controller
             $validated['payment_method'],
             $validated['coupon_code'] ?? null,
             $validated['notes'] ?? null,
-            $validated['shipping_methods'] ?? []
+            $validated['shipping_methods'] ?? [],
+            $cartItemIds,
+            $buyNowItem
         );
 
         $childOrdersData = [];

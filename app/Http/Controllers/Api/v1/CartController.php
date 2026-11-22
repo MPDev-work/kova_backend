@@ -81,6 +81,25 @@ class CartController extends Controller
         return $this->successResponse($summary, 'Item removed from cart.');
     }
 
+    public function bulkRemoveItems(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'item_ids' => ['required', 'array', 'min:1'],
+            'item_ids.*' => ['required', 'integer', 'min:1'],
+        ]);
+
+        $user = $request->user('sanctum');
+        $sessionId = $request->header('X-Session-ID') ?? $request->input('session_id');
+
+        $cart = $this->cartService->getOrCreateCart($user, $sessionId);
+        $removedCount = $this->cartService->removeItems($cart, $validated['item_ids']);
+        $summary = $this->cartService->getCartSummary($cart);
+
+        $label = $removedCount === 1 ? '1 item removed from cart.' : "{$removedCount} items removed from cart.";
+
+        return $this->successResponse($summary, $label);
+    }
+
     public function clear(Request $request): JsonResponse
     {
         $user = $request->user('sanctum');

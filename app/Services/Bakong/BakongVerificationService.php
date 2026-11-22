@@ -49,9 +49,10 @@ class BakongVerificationService
             return null;
         }
 
-        $token = $bakongAccount->getDecryptedToken();
+        $usingPlatformToken = $this->bakongService->isPlatformTokenConfigured();
+        $token = $this->bakongService->resolveEffectiveToken($bakongAccount);
         if (empty($token)) {
-            Log::error('Cannot verify Bakong transaction: Missing decrypted token', [
+            Log::error('Cannot verify Bakong transaction: Missing platform and store Bakong token', [
                 'store_id' => $transaction->store_id,
             ]);
 
@@ -172,10 +173,13 @@ class BakongVerificationService
         }
 
         if ($unauthorizedCount === count($candidateUrls)) {
-            $bakongAccount->update(['connection_status' => 'expired']);
+            if (! $usingPlatformToken) {
+                $bakongAccount->update(['connection_status' => 'expired']);
+            }
             Log::warning('Bakong verification failed: API token expired or unauthorized on all endpoints', [
                 'store_id' => $transaction->store_id,
                 'transaction_id' => $transaction->id,
+                'using_platform_token' => $usingPlatformToken,
             ]);
         }
 

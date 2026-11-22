@@ -16,6 +16,59 @@ use KHQR\Models\IndividualInfo;
 
 class BakongKhqrService
 {
+    public function __construct(
+        protected BakongService $bakongService
+    ) {}
+
+    /**
+     * Ensure the store has a Bakong account ID and the platform (or fallback store) token is active.
+     */
+    protected function assertStoreReadyForKhqr(Store $store): \App\Models\BakongAccount
+    {
+        $bakongAccount = $store->bakongAccount;
+        $paymentConfig = $store->paymentConfiguration;
+
+        if (
+            ! $bakongAccount
+            || empty($bakongAccount->bakong_account_id)
+            || $bakongAccount->connection_status === 'disconnected'
+            || ($paymentConfig && (! $paymentConfig->is_enabled || ! $paymentConfig->is_connected))
+        ) {
+            throw ValidationException::withMessages([
+                'payment' => ["Store '{$store->name}' has not configured an active Bakong payment account."],
+            ]);
+        }
+
+        $platformToken = $this->bakongService->getPlatformToken();
+        $effectiveToken = $this->bakongService->resolveEffectiveToken($bakongAccount);
+
+        if (empty($effectiveToken)) {
+            throw ValidationException::withMessages([
+                'payment' => ['Platform Bakong Open API token is not configured. Please contact Kova support.'],
+            ]);
+        }
+
+        $tokenExpiresAt = ! empty($platformToken)
+            ? $this->bakongService->extractJwtExpiry($platformToken)
+            : $bakongAccount->token_expires_at;
+
+        if ($tokenExpiresAt && now()->gt($tokenExpiresAt)) {
+            if (empty($platformToken)) {
+                $bakongAccount->update(['connection_status' => 'expired']);
+            }
+
+            throw ValidationException::withMessages([
+                'payment' => ['Platform Bakong Open API token has expired. Please contact Kova support to renew it.'],
+            ]);
+        }
+
+        if ($bakongAccount->connection_status !== 'connected') {
+            $bakongAccount->update(['connection_status' => 'connected']);
+        }
+
+        return $bakongAccount;
+    }
+
     /**
      * Generate dynamic KHQR transaction for a child order.
      */
@@ -45,31 +98,7 @@ class BakongKhqrService
             ]);
         }
 
-        $bakongAccount = $store->bakongAccount;
-        $paymentConfig = $store->paymentConfiguration;
-        $hasValidToken = ! empty($bakongAccount?->getDecryptedToken());
-        if (
-            ! $bakongAccount
-            || ! $hasValidToken
-            || $bakongAccount->connection_status === 'disconnected'
-            || ($paymentConfig && (! $paymentConfig->is_enabled || ! $paymentConfig->is_connected))
-        ) {
-            throw ValidationException::withMessages([
-                'payment' => ["Store '{$store->name}' has not configured an active Bakong payment account."],
-            ]);
-        }
-
-        if ($bakongAccount->token_expires_at && now()->gt($bakongAccount->token_expires_at)) {
-            $bakongAccount->update(['connection_status' => 'expired']);
-
-            throw ValidationException::withMessages([
-                'payment' => ["Store '{$store->name}' Bakong token has expired. Please renew before accepting payments."],
-            ]);
-        }
-
-        if ($bakongAccount->connection_status !== 'connected') {
-            $bakongAccount->update(['connection_status' => 'connected']);
-        }
+        $bakongAccount = $this->assertStoreReadyForKhqr($store);
 
         $currency = strtoupper($childOrder->currency ?: 'USD');
         $currencyCode = $currency === 'KHR' ? KHQRData::CURRENCY_KHR : KHQRData::CURRENCY_USD;
@@ -154,31 +183,7 @@ class BakongKhqrService
         float $amount,
         string $currency = 'USD'
     ): BakongTransaction {
-        $bakongAccount = $store->bakongAccount;
-        $paymentConfig = $store->paymentConfiguration;
-        $hasValidToken = ! empty($bakongAccount?->getDecryptedToken());
-        if (
-            ! $bakongAccount
-            || ! $hasValidToken
-            || $bakongAccount->connection_status === 'disconnected'
-            || ($paymentConfig && (! $paymentConfig->is_enabled || ! $paymentConfig->is_connected))
-        ) {
-            throw ValidationException::withMessages([
-                'payment' => ["Store '{$store->name}' has not configured an active Bakong payment account."],
-            ]);
-        }
-
-        if ($bakongAccount->token_expires_at && now()->gt($bakongAccount->token_expires_at)) {
-            $bakongAccount->update(['connection_status' => 'expired']);
-
-            throw ValidationException::withMessages([
-                'payment' => ["Store '{$store->name}' Bakong token has expired. Please renew before accepting payments."],
-            ]);
-        }
-
-        if ($bakongAccount->connection_status !== 'connected') {
-            $bakongAccount->update(['connection_status' => 'connected']);
-        }
+        $bakongAccount = $this->assertStoreReadyForKhqr($store);
 
         $currency = strtoupper($currency ?: 'USD');
         $currencyCode = $currency === 'KHR' ? KHQRData::CURRENCY_KHR : KHQRData::CURRENCY_USD;

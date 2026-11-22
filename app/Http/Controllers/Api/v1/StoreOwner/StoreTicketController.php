@@ -105,9 +105,10 @@ class StoreTicketController extends Controller
     public function reply(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'message' => ['nullable', 'required_without:attachments', 'string', 'max:5000'],
+            'message' => ['nullable', 'required_without_all:attachments,metadata', 'string', 'max:5000'],
             'attachments' => ['nullable', 'array', 'max:6'],
             'attachments.*' => ['string', 'url', 'max:1000'],
+            'metadata' => ['nullable', 'array'],
         ]);
 
         $store = $request->user()->store;
@@ -119,12 +120,14 @@ class StoreTicketController extends Controller
 
         $attachments = array_values(array_filter($validated['attachments'] ?? []));
         $messageText = trim((string) ($validated['message'] ?? ''));
+        $metadata = ! empty($validated['metadata']) ? $validated['metadata'] : null;
 
         $msg = SupportTicketMessage::create([
             'ticket_id' => $ticket->id,
             'user_id' => $request->user()->id,
             'message' => $messageText,
             'attachments' => count($attachments) > 0 ? $attachments : null,
+            'metadata' => $metadata,
             'is_admin_reply' => true,
         ]);
 

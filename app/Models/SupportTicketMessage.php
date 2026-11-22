@@ -15,6 +15,7 @@ class SupportTicketMessage extends Model
         'user_id',
         'message',
         'attachments',
+        'metadata',
         'is_admin_reply',
     ];
 
@@ -22,6 +23,7 @@ class SupportTicketMessage extends Model
     {
         return [
             'attachments' => 'array',
+            'metadata' => 'array',
             'is_admin_reply' => 'boolean',
         ];
     }

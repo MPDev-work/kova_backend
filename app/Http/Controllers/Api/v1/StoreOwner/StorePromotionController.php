@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Promotion;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 class StorePromotionController extends Controller
 {
@@ -40,24 +41,36 @@ class StorePromotionController extends Controller
             'code' => ['required', 'string', 'max:50', 'unique:promotions,code'],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:500'],
-            'discount_type' => ['required', 'string', 'in:percentage,fixed_amount,free_shipping'],
+            'discount_type' => ['required', 'string', 'in:percentage,fixed_amount'],
             'discount_value' => $discountValueRules,
             'min_order_amount' => ['nullable', 'numeric', 'min:0'],
             'max_discount_amount' => ['nullable', 'numeric', 'min:0'],
             'usage_limit' => ['nullable', 'integer', 'min:1'],
             'per_customer_limit' => ['nullable', 'integer', 'min:1'],
-            'start_date' => ['nullable', 'date'],
-            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'start_date' => ['required', 'date'],
+            'end_date' => ['required', 'date', 'after:start_date'],
             'is_active' => ['nullable', 'boolean'],
             'applicable_to' => ['nullable', 'string', 'in:all,category,product'],
             'applicable_ids' => ['nullable', 'array'],
         ]);
+
+        $startAt = Carbon::parse($validated['start_date'])->utc();
+        $endAt = Carbon::parse($validated['end_date'])->utc();
+        $minStart = now('Asia/Phnom_Penh')->startOfDay()->utc();
+
+        if ($startAt->lt($minStart)) {
+            return $this->errorResponse('Start date must be today or later.', [
+                'start_date' => ['Start date must be today or later.'],
+            ], 422);
+        }
 
         $store = $request->user()->store;
 
         $promotion = Promotion::create(array_merge($validated, [
             'store_id' => $store->id,
             'code' => strtoupper(trim($validated['code'])),
+            'start_date' => $startAt,
+            'end_date' => $endAt,
             'is_active' => $validated['is_active'] ?? true,
         ]));
 
@@ -72,23 +85,43 @@ class StorePromotionController extends Controller
         $store = $request->user()->store;
         $promotion = Promotion::where('store_id', $store->id)->findOrFail($id);
 
+        if ($request->has('code')) {
+            $request->merge([
+                'code' => strtoupper(trim((string) $request->input('code', ''))),
+            ]);
+        }
+
         $validated = $request->validate([
+            'code' => ['sometimes', 'string', 'max:50', 'unique:promotions,code,'.$promotion->id],
             'name' => ['sometimes', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:500'],
-            'discount_value' => ['sometimes', 'numeric', 'min:0'],
+            'discount_type' => ['sometimes', 'string', 'in:percentage,fixed_amount'],
+            'discount_value' => ['sometimes', 'numeric', 'min:0.01'],
             'min_order_amount' => ['nullable', 'numeric', 'min:0'],
             'max_discount_amount' => ['nullable', 'numeric', 'min:0'],
             'usage_limit' => ['nullable', 'integer', 'min:1'],
             'per_customer_limit' => ['nullable', 'integer', 'min:1'],
             'start_date' => ['nullable', 'date'],
-            'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
+            'end_date' => ['nullable', 'date', 'after:start_date'],
             'is_active' => ['nullable', 'boolean'],
         ]);
 
-        if (isset($validated['discount_value']) && $promotion->discount_type === 'percentage' && (float) $validated['discount_value'] > 100) {
+        $effectiveType = $validated['discount_type'] ?? $promotion->discount_type;
+        $effectiveValue = isset($validated['discount_value'])
+            ? (float) $validated['discount_value']
+            : (float) $promotion->discount_value;
+
+        if ($effectiveType === 'percentage' && $effectiveValue > 100) {
             return $this->errorResponse('Percentage discount cannot exceed 100%.', [
                 'discount_value' => ['The discount value must not be greater than 100 for percentage promotions.'],
             ], 422);
+        }
+
+        if (array_key_exists('start_date', $validated) && $validated['start_date']) {
+            $validated['start_date'] = Carbon::parse($validated['start_date'])->utc();
+        }
+        if (array_key_exists('end_date', $validated) && $validated['end_date']) {
+            $validated['end_date'] = Carbon::parse($validated['end_date'])->utc();
         }
 
         $promotion->update($validated);

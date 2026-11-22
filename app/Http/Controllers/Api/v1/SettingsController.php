@@ -28,7 +28,7 @@ class SettingsController extends Controller
         $formatted['services'] = [
             'google_oauth_enabled' => ! empty(config('services.google.client_id')) && ! empty(config('services.google.client_secret')),
             'cloudinary_enabled' => ! empty(config('cloudinary.cloud_name')) && ! empty(config('cloudinary.api_key')) && ! empty(config('cloudinary.api_secret')),
-            'bakong_environment' => config('bakong.environment', 'sit'),
+            'bakong_environment' => config('bakong.environment', 'production'),
         ];
 
         return $this->successResponse($formatted);

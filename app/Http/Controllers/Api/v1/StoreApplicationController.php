@@ -3,13 +3,18 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
+use App\Mail\StoreApprovedWelcomeMail;
 use App\Models\AuditLog;
+use App\Models\PlatformSetting;
 use App\Models\Role;
 use App\Models\Store;
 use App\Models\StoreApplication;
+use App\Models\UserNotification;
 use App\Services\Notification\TelegramNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class StoreApplicationController extends Controller
@@ -57,6 +62,8 @@ class StoreApplicationController extends Controller
             'documents' => ['nullable', 'array'],
         ]);
 
+        $autoApprove = (bool) PlatformSetting::get('auto_approve_stores', false);
+
         $application = StoreApplication::create([
             'user_id' => $user->id,
             'store_name' => $validated['store_name'],
@@ -67,10 +74,11 @@ class StoreApplicationController extends Controller
             'business_registration_number' => $validated['business_registration_number'] ?? null,
             'tax_id' => $validated['tax_id'] ?? null,
             'documents' => $validated['documents'] ?? null,
-            'status' => 'pending',
+            'status' => $autoApprove ? 'approved' : 'pending',
+            'reviewed_at' => $autoApprove ? now() : null,
         ]);
 
-        // Ensure a store record exists in pending status
+        // Ensure a store record exists; keep user as customer until approved!
         $store = Store::firstOrNew(['user_id' => $user->id]);
         $store->name = $validated['store_name'];
         if (empty($store->slug)) {
@@ -80,18 +88,48 @@ class StoreApplicationController extends Controller
         $store->address = $validated['store_address'];
         $store->phone = $validated['phone'];
         $store->email = $validated['email'];
-        $store->status = 'pending';
+        $store->status = $autoApprove ? 'approved' : 'pending';
+        if ($autoApprove) {
+            $store->is_verified = true;
+        }
         $store->save();
 
-        // Attach store_owner role to user if not already attached
-        $storeOwnerRole = Role::where('slug', 'store_owner')->first();
-        if ($storeOwnerRole) {
-            $user->roles()->syncWithoutDetaching([$storeOwnerRole->id]);
+        if ($autoApprove) {
+            $storeOwnerRole = Role::where('slug', 'store_owner')->first();
+            if ($storeOwnerRole) {
+                $user->roles()->syncWithoutDetaching([$storeOwnerRole->id]);
+            }
+
+            UserNotification::create([
+                'user_id' => $user->id,
+                'type' => 'store_approved',
+                'title' => 'Welcome to Kova Seller Center!',
+                'body' => "Your store \"{$store->name}\" has been approved. Visit your Seller Dashboard to start selling.",
+                'action_url' => '/seller',
+                'data' => ['store_id' => $store->id],
+            ]);
+
+            try {
+                Mail::to($user->email)->send(new StoreApprovedWelcomeMail($user, $store));
+            } catch (\Throwable $e) {
+                Log::warning('Auto-approved store welcome email failed: '.$e->getMessage());
+            }
+        } else {
+            // Keep applicant strictly as a customer until Root Admin approves
+            $customerRole = Role::where('slug', 'customer')->first();
+            if ($customerRole) {
+                $user->roles()->syncWithoutDetaching([$customerRole->id]);
+            }
         }
 
         $this->notificationService->notifyAdminNewStoreApplication($application);
         AuditLog::log('store_application_submitted', StoreApplication::class, $application->id, $store->id, null, null, $user->id);
 
-        return $this->createdResponse($application, 'Store application submitted successfully. It is now pending review.');
+        return $this->createdResponse(
+            $application,
+            $autoApprove
+                ? 'Your store has been approved! Welcome to Kova Seller Center.'
+                : 'Store application submitted successfully. You can continue shopping as a customer while we review it.'
+        );
     }
 }

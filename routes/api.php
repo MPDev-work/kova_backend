@@ -2,7 +2,6 @@
 
 use App\Http\Controllers\Api\v1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\v1\Admin\AdminBakongController;
-use App\Http\Controllers\Api\v1\Admin\AdminBrandController;
 use App\Http\Controllers\Api\v1\Admin\AdminCategoryController;
 use App\Http\Controllers\Api\v1\Admin\AdminDashboardController;
 use App\Http\Controllers\Api\v1\Admin\AdminDisputeController;
@@ -14,7 +13,6 @@ use App\Http\Controllers\Api\v1\Admin\AdminTicketController;
 use App\Http\Controllers\Api\v1\Admin\AdminUserController;
 use App\Http\Controllers\Api\v1\Auth\AuthController;
 use App\Http\Controllers\Api\v1\BakongPaymentController;
-use App\Http\Controllers\Api\v1\BrandController;
 use App\Http\Controllers\Api\v1\CartController;
 use App\Http\Controllers\Api\v1\CategoryController;
 use App\Http\Controllers\Api\v1\CheckoutController;
@@ -87,11 +85,6 @@ Route::prefix('v1')->group(function () {
         Route::get('{id}', [CategoryController::class, 'show']);
     });
 
-    Route::prefix('brands')->group(function () {
-        Route::get('/', [BrandController::class, 'index']);
-        Route::get('{id}', [BrandController::class, 'show']);
-    });
-
     Route::prefix('products')->group(function () {
         Route::get('/', [ProductController::class, 'index']);
         Route::get('{id}', [ProductController::class, 'show']);
@@ -102,6 +95,7 @@ Route::prefix('v1')->group(function () {
     Route::prefix('cart')->group(function () {
         Route::get('/', [CartController::class, 'index']);
         Route::post('items', [CartController::class, 'addItem']);
+        Route::post('items/bulk-delete', [CartController::class, 'bulkRemoveItems']);
         Route::put('items/{id}', [CartController::class, 'updateItem']);
         Route::delete('items/{id}', [CartController::class, 'removeItem']);
         Route::delete('clear', [CartController::class, 'clear']);
@@ -319,14 +313,6 @@ Route::prefix('v1')->group(function () {
                     Route::post('/', [AdminCategoryController::class, 'store']);
                     Route::put('{id}', [AdminCategoryController::class, 'update']);
                     Route::delete('{id}', [AdminCategoryController::class, 'destroy']);
-                });
-
-                // Global Brands
-                Route::prefix('brands')->group(function () {
-                    Route::get('/', [AdminBrandController::class, 'index']);
-                    Route::post('/', [AdminBrandController::class, 'store']);
-                    Route::put('{id}', [AdminBrandController::class, 'update']);
-                    Route::delete('{id}', [AdminBrandController::class, 'destroy']);
                 });
 
                 // User Management

@@ -5,20 +5,49 @@ namespace App\Http\Controllers\Api\v1\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\PlatformSetting;
+use App\Services\Bakong\BakongService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 
 class AdminPlatformSettingController extends Controller
 {
+    public function __construct(
+        protected BakongService $bakongService
+    ) {}
+
+    private const ENV_MANAGED_KEYS = [
+        'bakong_environment',
+        'bakong_api_url',
+    ];
+
     /**
-     * List all platform settings grouped.
+     * List all platform settings grouped (with secret tokens safely redacted).
      */
     public function index(Request $request): JsonResponse
     {
-        $settings = PlatformSetting::orderBy('group')->orderBy('key')->get();
+        $this->ensureBakongSettingsExist();
 
-        return $this->successResponse($settings->groupBy('group'));
+        $settings = PlatformSetting::whereNotIn('key', self::ENV_MANAGED_KEYS)
+            ->orderBy('group')
+            ->orderBy('key')
+            ->get();
+
+        $formatted = $settings->map(function (PlatformSetting $setting) {
+            $arr = $setting->toArray();
+
+            if ($setting->key === BakongService::PLATFORM_TOKEN_KEY) {
+                $arr['value'] = '';
+                $arr['is_secret'] = true;
+                $arr['has_value'] = $this->bakongService->isPlatformTokenConfigured();
+                $arr['masked_value'] = $this->bakongService->getPlatformTokenMasked();
+                $arr['expires_at'] = $this->bakongService->getPlatformTokenExpiry()?->toIso8601String();
+            }
+
+            return $arr;
+        });
+
+        return $this->successResponse($formatted->groupBy('group'));
     }
 
     /**
@@ -32,10 +61,48 @@ class AdminPlatformSettingController extends Controller
             'settings.*.value' => ['nullable'],
         ]);
 
+        $this->ensureBakongSettingsExist();
+
         $updated = [];
         foreach ($request->input('settings') as $item) {
-            $key = $item['key'];
+            $key = (string) $item['key'];
             $value = $item['value'];
+
+            if (in_array($key, self::ENV_MANAGED_KEYS, true)) {
+                continue;
+            }
+
+            // Handle encrypted centralized Bakong Open API JWT token
+            if ($key === BakongService::PLATFORM_TOKEN_KEY) {
+                $trimmed = is_string($value) ? trim($value) : '';
+                if ($trimmed === '') {
+                    // Blank means keep currently saved encrypted token
+                    continue;
+                }
+
+                $setting = $this->bakongService->setPlatformToken($trimmed);
+                $updated[] = [
+                    'id' => $setting->id,
+                    'key' => $setting->key,
+                    'group' => $setting->group,
+                    'is_secret' => true,
+                    'has_value' => true,
+                    'masked_value' => $this->bakongService->getPlatformTokenMasked(),
+                    'expires_at' => $this->bakongService->getPlatformTokenExpiry()?->toIso8601String(),
+                ];
+
+                AuditLog::log(
+                    'platform_bakong_token_updated',
+                    PlatformSetting::class,
+                    $setting->id,
+                    null,
+                    null,
+                    ['masked_value' => $this->bakongService->getPlatformTokenMasked()],
+                    $request->user()->id
+                );
+
+                continue;
+            }
 
             $setting = PlatformSetting::where('key', $key)->first();
             if ($setting) {
@@ -50,5 +117,19 @@ class AdminPlatformSettingController extends Controller
         }
 
         return $this->successResponse($updated, 'Platform settings updated successfully.');
+    }
+
+    protected function ensureBakongSettingsExist(): void
+    {
+        PlatformSetting::firstOrCreate(
+            ['key' => BakongService::PLATFORM_TOKEN_KEY],
+            [
+                'value' => '',
+                'group' => 'bakong',
+                'type' => 'string',
+                'is_public' => false,
+                'description' => 'Centralized NBC Bakong Open API JWT token (encrypted at rest) used to generate and verify KHQR payments for all stores.',
+            ]
+        );
     }
 }

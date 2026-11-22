@@ -30,7 +30,7 @@ class StoreProductController extends Controller
         $store = $request->user()->store;
 
         $query = Product::where('store_id', $store->id)
-            ->with(['primaryImage', 'category', 'brand']);
+            ->with(['primaryImage', 'category']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
@@ -61,7 +61,6 @@ class StoreProductController extends Controller
             'sku' => ['required', 'string', 'max:100', 'unique:products,sku'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
-            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'description' => ['nullable', 'string'],
             'short_description' => ['nullable', 'string', 'max:500'],
             'regular_price' => ['required', 'numeric', 'min:0'],
@@ -175,7 +174,7 @@ class StoreProductController extends Controller
     {
         $store = $request->user()->store;
         $product = Product::where('store_id', $store->id)
-            ->with(['images', 'attributes', 'variants', 'category', 'subcategory', 'brand'])
+            ->with(['images', 'attributes', 'variants', 'category', 'subcategory'])
             ->findOrFail($id);
 
         return $this->successResponse($product);
@@ -194,7 +193,6 @@ class StoreProductController extends Controller
             'sku' => ['sometimes', 'string', 'max:100', "unique:products,sku,{$product->id}"],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
-            'brand_id' => ['nullable', 'integer', 'exists:brands,id'],
             'description' => ['nullable', 'string'],
             'short_description' => ['nullable', 'string', 'max:500'],
             'regular_price' => ['sometimes', 'numeric', 'min:0'],

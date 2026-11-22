@@ -3,13 +3,17 @@
 namespace App\Http\Controllers\Api\v1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Mail\StoreApprovedWelcomeMail;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\Store;
 use App\Models\StoreApplication;
+use App\Models\UserNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 class AdminStoreApplicationController extends Controller
@@ -53,7 +57,9 @@ class AdminStoreApplicationController extends Controller
 
         $admin = $request->user();
 
-        DB::transaction(function () use ($application, $admin) {
+        $approvedStore = null;
+
+        DB::transaction(function () use ($application, $admin, &$approvedStore) {
             $application->update([
                 'status' => 'approved',
                 'reviewed_by' => $admin->id,
@@ -66,23 +72,56 @@ class AdminStoreApplicationController extends Controller
             if (empty($store->slug)) {
                 $store->slug = Str::slug($application->store_name).'-'.Str::random(4);
             }
+            if ($application->store_description && empty($store->description)) {
+                $store->description = $application->store_description;
+            }
             $store->status = 'approved';
             $store->is_verified = true;
             $store->address = $application->store_address;
             $store->phone = $application->phone;
             $store->email = $application->email;
             $store->save();
+            $approvedStore = $store;
 
-            // Grant store_owner role
+            // Switch user account to store_owner role
             $role = Role::where('slug', 'store_owner')->first();
             if ($role) {
                 $application->user->roles()->syncWithoutDetaching([$role->id]);
             }
 
+            UserNotification::create([
+                'user_id' => $application->user_id,
+                'type' => 'store_approved',
+                'title' => 'Welcome to Kova Seller Center!',
+                'body' => "Your store \"{$store->name}\" has been approved. Visit your Seller Dashboard to start selling.",
+                'action_url' => '/seller',
+                'data' => [
+                    'store_id' => $store->id,
+                    'store_slug' => $store->slug,
+                ],
+            ]);
+
             AuditLog::log('store_application_approved', StoreApplication::class, $application->id, $store->id, null, ['status' => 'approved'], $admin->id);
         });
 
-        return $this->successResponse($application->fresh(), 'Store application approved. Store is now active.');
+        // Send welcome email with "Visit Your Store" button
+        $sellerUser = $application->user;
+        if ($sellerUser && $approvedStore) {
+            try {
+                $mail = Mail::to($sellerUser->email);
+                if (! empty($application->email) && strtolower($application->email) !== strtolower($sellerUser->email)) {
+                    $mail->cc($application->email);
+                }
+                $mail->send(new StoreApprovedWelcomeMail($sellerUser, $approvedStore));
+            } catch (\Throwable $e) {
+                Log::warning('Store approval welcome email failed: '.$e->getMessage(), [
+                    'application_id' => $application->id,
+                    'user_id' => $sellerUser->id,
+                ]);
+            }
+        }
+
+        return $this->successResponse($application->fresh(), 'Store application approved. Welcome email sent and store is now active.');
     }
 
     /**
@@ -111,6 +150,25 @@ class AdminStoreApplicationController extends Controller
             ]);
 
             Store::where('user_id', $application->user_id)->update(['status' => 'rejected']);
+
+            // Ensure rejected applicant remains a customer (not store_owner)
+            $storeOwnerRole = Role::where('slug', 'store_owner')->first();
+            if ($storeOwnerRole) {
+                $application->user->roles()->detach($storeOwnerRole->id);
+            }
+            $customerRole = Role::where('slug', 'customer')->first();
+            if ($customerRole) {
+                $application->user->roles()->syncWithoutDetaching([$customerRole->id]);
+            }
+
+            UserNotification::create([
+                'user_id' => $application->user_id,
+                'type' => 'store_rejected',
+                'title' => 'Store application update',
+                'body' => 'Your store application was not approved: '.$request->input('rejection_reason'),
+                'action_url' => '/become-a-seller',
+                'data' => ['application_id' => $application->id],
+            ]);
 
             AuditLog::log('store_application_rejected', StoreApplication::class, $application->id, null, null, ['reason' => $request->input('rejection_reason')], $admin->id);
         });

@@ -7,6 +7,7 @@ use App\Models\AuditLog;
 use App\Models\BakongAccount;
 use App\Models\BakongTransaction;
 use App\Models\Store;
+use App\Services\Bakong\BakongService;
 use App\Services\Bakong\BakongTokenService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,7 +15,8 @@ use Illuminate\Http\Request;
 class StoreBakongController extends Controller
 {
     public function __construct(
-        protected BakongTokenService $tokenService
+        protected BakongTokenService $tokenService,
+        protected BakongService $bakongService
     ) {}
 
     /**
@@ -26,44 +28,30 @@ class StoreBakongController extends Controller
         $account = $store->bakongAccount;
         $config = $store->paymentConfiguration;
 
-        $decrypted = $account?->getDecryptedToken();
-        $maskedToken = null;
-        if (is_string($decrypted) && strlen($decrypted) >= 12) {
-            $maskedToken = substr($decrypted, 0, 8).'••••••••'.substr($decrypted, -6);
-        } elseif (! empty($decrypted)) {
-            $maskedToken = '••••••••';
-        }
-
         return $this->successResponse([
             'is_connected' => $config?->is_connected ?? ($account?->connection_status === 'connected'),
             'is_enabled' => $config?->is_enabled ?? ($account?->connection_status === 'connected'),
             'connection_status' => $account?->connection_status ?? 'disconnected',
+            'platform_token_configured' => $this->bakongService->isPlatformTokenConfigured(),
             'account' => $account ? [
                 'bakong_account_id' => $account->bakong_account_id,
-                'registered_email' => $account->registered_email,
                 'merchant_name' => $account->merchant_name,
                 'merchant_city' => $account->merchant_city,
                 'merchant_category_code' => $account->merchant_category_code,
-                'has_token' => ! empty($decrypted),
-                'token_masked' => $maskedToken,
-                'token_expires_at' => $account->token_expires_at,
                 'last_checked_at' => $account->last_checked_at,
             ] : null,
         ]);
     }
 
     /**
-     * Connect or update store Bakong API credentials.
+     * Connect or update store Bakong merchant account details (platform JWT token is managed by Root Admin).
      */
     public function connect(Request $request): JsonResponse
     {
         $store = $request->user()->store;
-        $hasExistingToken = ! empty($store?->bakongAccount?->encrypted_token);
 
         $validated = $request->validate([
             'bakong_account_id' => ['required', 'string', 'max:32', 'regex:/^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$/'],
-            'registered_email' => ['required', 'email', 'max:255'],
-            'api_token' => [$hasExistingToken ? 'nullable' : 'required', 'string', 'min:10'],
             'merchant_name' => ['required', 'string', 'max:100'],
             'merchant_city' => ['nullable', 'string', 'max:50'],
             'merchant_category_code' => ['nullable', 'string', 'max:10'],
@@ -72,8 +60,8 @@ class StoreBakongController extends Controller
         $account = $this->tokenService->connectStoreBakong(
             $store,
             $validated['bakong_account_id'],
-            $validated['registered_email'],
-            ! empty($validated['api_token']) ? $validated['api_token'] : null,
+            null,
+            null,
             $validated['merchant_name'],
             $validated['merchant_city'] ?? 'Phnom Penh',
             $validated['merchant_category_code'] ?? null
@@ -81,7 +69,8 @@ class StoreBakongController extends Controller
 
         AuditLog::log('bakong_account_connected', BakongAccount::class, $account->id, $store->id, null, [
             'bakong_account_id' => $account->bakong_account_id,
-            'email' => $account->registered_email,
+            'merchant_name' => $account->merchant_name,
+            'merchant_city' => $account->merchant_city,
         ], $request->user()->id);
 
         return $this->successResponse([
@@ -89,7 +78,8 @@ class StoreBakongController extends Controller
             'connection_status' => $account->connection_status,
             'account_id' => $account->bakong_account_id,
             'merchant_name' => $account->merchant_name,
-        ], 'Bakong credentials encrypted and connected successfully.');
+            'merchant_city' => $account->merchant_city,
+        ], 'Bakong merchant details saved and connected successfully.');
     }
 
     /**

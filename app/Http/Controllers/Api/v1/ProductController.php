@@ -22,7 +22,6 @@ class ProductController extends Controller
                 'variants',
                 'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
                 'category',
-                'brand',
             ])
             ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
             ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating');
@@ -47,14 +46,6 @@ class ProductController extends Controller
         } elseif ($request->filled('category')) {
             $catSlug = $request->input('category');
             $query->whereHas('category', fn ($q) => $q->where('slug', $catSlug)->orWhere('name', $catSlug));
-        }
-
-        // Brand filter
-        if ($request->filled('brand_id')) {
-            $query->where('brand_id', $request->input('brand_id'));
-        } elseif ($request->filled('brand')) {
-            $brandSlug = $request->input('brand');
-            $query->whereHas('brand', fn ($q) => $q->where('slug', $brandSlug)->orWhere('name', $brandSlug));
         }
 
         // Store filter
@@ -160,7 +151,6 @@ class ProductController extends Controller
                 'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
                 'category',
                 'subcategory',
-                'brand',
                 'reviews' => fn ($q) => $q->where('status', 'approved')->with('user')->latest()->limit(5),
             ])
             ->firstOrFail();
@@ -194,7 +184,6 @@ class ProductController extends Controller
                 'variants',
                 'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
                 'category',
-                'brand',
             ])
             ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
             ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating')

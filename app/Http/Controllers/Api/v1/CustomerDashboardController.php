@@ -384,9 +384,10 @@ class CustomerDashboardController extends Controller
     public function replyTicket(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'message' => ['nullable', 'required_without:attachments', 'string', 'max:5000'],
+            'message' => ['nullable', 'required_without_all:attachments,metadata', 'string', 'max:5000'],
             'attachments' => ['nullable', 'array', 'max:6'],
             'attachments.*' => ['string', 'url', 'max:1000'],
+            'metadata' => ['nullable', 'array'],
         ]);
 
         $user = $request->user();
@@ -413,12 +414,14 @@ class CustomerDashboardController extends Controller
         $isStaffReply = $ticket->user_id !== $user->id;
         $attachments = array_values(array_filter($validated['attachments'] ?? []));
         $messageText = trim((string) ($validated['message'] ?? ''));
+        $metadata = ! empty($validated['metadata']) ? $validated['metadata'] : null;
 
         $msg = SupportTicketMessage::create([
             'ticket_id' => $ticket->id,
             'user_id' => $user->id,
             'message' => $messageText,
             'attachments' => count($attachments) > 0 ? $attachments : null,
+            'metadata' => $metadata,
             'is_admin_reply' => $isStaffReply,
         ]);
 
@@ -435,9 +438,17 @@ class CustomerDashboardController extends Controller
         $ticket->touch();
         $ticket->save();
 
+        $card = is_array($metadata['context_card'] ?? null) ? $metadata['context_card'] : null;
+        $cardFallback = $card
+            ? (! empty($card['order_number'])
+                ? "Order #{$card['order_number']}: ".($card['product_name'] ?? 'Order inquiry')
+                : 'Product: '.($card['product_name'] ?? 'Product inquiry'))
+            : null;
         $preview = $messageText !== ''
             ? Str::limit($messageText, 120)
-            : (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos');
+            : ($cardFallback
+                ? Str::limit($cardFallback, 120)
+                : (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos'));
         $actionUrl = "/help/tickets/{$ticket->id}";
 
         if ($isStaffReply) {

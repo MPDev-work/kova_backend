@@ -31,9 +31,80 @@ class OrderService
     ) {}
 
     /**
-     * Process checkout for customer cart.
+     * Resolve checkout items from either a direct Buy Now item, selected cart item IDs,
+     * or the customer's full cart.
+     *
+     * @param  array<int, int>|null  $cartItemIds
+     * @param  array{product_id: int, variant_id?: int|null, quantity: int}|null  $buyNowItem
+     * @return array{items: \Illuminate\Support\Collection<int, object>, is_buy_now: bool, cart: ?Cart, cart_item_ids: array<int, int>}
+     *
+     * @throws ValidationException
+     */
+    protected function resolveCheckoutItems(
+        User $user,
+        ?array $cartItemIds = null,
+        ?array $buyNowItem = null,
+        bool $lockCart = false
+    ): array {
+        if ($buyNowItem !== null) {
+            $product = Product::findOrFail((int) $buyNowItem['product_id']);
+            $item = (object) [
+                'id' => null,
+                'store_id' => $product->store_id,
+                'product_id' => $product->id,
+                'product_variant_id' => ! empty($buyNowItem['variant_id']) ? (int) $buyNowItem['variant_id'] : null,
+                'quantity' => max(1, (int) $buyNowItem['quantity']),
+            ];
+
+            return [
+                'items' => collect([$item]),
+                'is_buy_now' => true,
+                'cart' => null,
+                'cart_item_ids' => [],
+            ];
+        }
+
+        $cartQuery = Cart::where('user_id', $user->id);
+        if ($lockCart) {
+            $cartQuery->lockForUpdate();
+        }
+        $cart = $cartQuery->first();
+
+        if (! $cart) {
+            throw ValidationException::withMessages([
+                'cart' => ['Shopping cart is empty.'],
+            ]);
+        }
+
+        $itemsQuery = CartItem::where('cart_id', $cart->id)
+            ->with(['product', 'variant', 'store.bakongAccount']);
+
+        if (! empty($cartItemIds)) {
+            $itemsQuery->whereIn('id', $cartItemIds);
+        }
+
+        $cartItems = $itemsQuery->get();
+
+        if ($cartItems->isEmpty()) {
+            throw ValidationException::withMessages([
+                'cart' => [! empty($cartItemIds) ? 'Selected cart items were not found.' : 'Shopping cart is empty.'],
+            ]);
+        }
+
+        return [
+            'items' => $cartItems,
+            'is_buy_now' => false,
+            'cart' => $cart,
+            'cart_item_ids' => $cartItems->pluck('id')->map(fn ($id) => (int) $id)->values()->all(),
+        ];
+    }
+
+    /**
+     * Process checkout for customer cart, selected cart items, or a direct Buy Now item.
      *
      * @param  array  $shippingMethodPreferences  [store_id => method_id]
+     * @param  array<int, int>|null  $cartItemIds
+     * @param  array{product_id: int, variant_id?: int|null, quantity: int}|null  $buyNowItem
      * @return Order (Parent Order with children loaded)
      *
      * @throws ValidationException
@@ -45,7 +116,9 @@ class OrderService
         string $paymentMethod = 'bakong_khqr',
         ?string $couponCode = null,
         ?string $notes = null,
-        array $shippingMethodPreferences = []
+        array $shippingMethodPreferences = [],
+        ?array $cartItemIds = null,
+        ?array $buyNowItem = null
     ): Order {
         // Validate promo code if provided
         $promotion = null;
@@ -81,26 +154,17 @@ class OrderService
             $notes,
             $shippingMethodPreferences,
             $province,
-            $promotion
+            $promotion,
+            $cartItemIds,
+            $buyNowItem
         ) {
-            $cart = Cart::where('user_id', $user->id)->lockForUpdate()->first();
-            if (! $cart) {
-                throw ValidationException::withMessages([
-                    'cart' => ['Shopping cart is empty.'],
-                ]);
-            }
+            $resolved = $this->resolveCheckoutItems($user, $cartItemIds, $buyNowItem, true);
+            $cartItems = $resolved['items'];
+            $isBuyNow = $resolved['is_buy_now'];
+            $cart = $resolved['cart'];
+            $checkedOutCartItemIds = $resolved['cart_item_ids'];
 
-            $cartItems = CartItem::where('cart_id', $cart->id)
-                ->with(['product', 'variant', 'store.bakongAccount'])
-                ->get();
-
-            if ($cartItems->isEmpty()) {
-                throw ValidationException::withMessages([
-                    'cart' => ['Shopping cart is empty.'],
-                ]);
-            }
-
-            // Group cart items by store
+            // Group checkout items by store
             $storeGroups = $cartItems->groupBy('store_id');
             $parentOrderNumber = 'ORD-'.date('Ymd').'-'.strtoupper(Str::random(6));
 
@@ -352,10 +416,12 @@ class OrderService
                 }
             }
 
-            // 9. Clear customer's shopping cart immediately only for non-KHQR checkouts (e.g. COD).
-            // For Bakong KHQR, keep items in the cart until payment is actually verified & completed.
-            if ($paymentMethod !== 'bakong_khqr') {
-                $cart->items()->delete();
+            // 9. Remove only checked-out cart items immediately for non-KHQR checkouts (e.g. COD).
+            // Never touch the cart for direct Buy Now orders, and for Bakong KHQR keep items until payment succeeds.
+            if ($paymentMethod !== 'bakong_khqr' && ! $isBuyNow && $cart && ! empty($checkedOutCartItemIds)) {
+                CartItem::where('cart_id', $cart->id)
+                    ->whereIn('id', $checkedOutCartItemIds)
+                    ->delete();
             }
 
             return $parentOrder->load([
@@ -371,6 +437,8 @@ class OrderService
      * deducting inventory, or clearing the cart until payment succeeds (or times out to awaiting payment).
      *
      * @param  array  $shippingMethodPreferences  [store_id => method_id]
+     * @param  array<int, int>|null  $cartItemIds
+     * @param  array{product_id: int, variant_id?: int|null, quantity: int}|null  $buyNowItem
      * @return array{session: CheckoutSession, store_orders: array<int, array<string, mixed>>}
      *
      * @throws ValidationException
@@ -381,7 +449,9 @@ class OrderService
         array $billingAddressData,
         ?string $couponCode = null,
         ?string $notes = null,
-        array $shippingMethodPreferences = []
+        array $shippingMethodPreferences = [],
+        ?array $cartItemIds = null,
+        ?array $buyNowItem = null
     ): array {
         $promotion = null;
         if (! empty($couponCode)) {
@@ -416,24 +486,14 @@ class OrderService
             $notes,
             $shippingMethodPreferences,
             $province,
-            $promotion
+            $promotion,
+            $cartItemIds,
+            $buyNowItem
         ) {
-            $cart = Cart::where('user_id', $user->id)->first();
-            if (! $cart) {
-                throw ValidationException::withMessages([
-                    'cart' => ['Shopping cart is empty.'],
-                ]);
-            }
-
-            $cartItems = CartItem::where('cart_id', $cart->id)
-                ->with(['product', 'variant', 'store.bakongAccount'])
-                ->get();
-
-            if ($cartItems->isEmpty()) {
-                throw ValidationException::withMessages([
-                    'cart' => ['Shopping cart is empty.'],
-                ]);
-            }
+            $resolved = $this->resolveCheckoutItems($user, $cartItemIds, $buyNowItem, false);
+            $cartItems = $resolved['items'];
+            $isBuyNow = $resolved['is_buy_now'];
+            $checkedOutCartItemIds = $resolved['cart_item_ids'];
 
             // Clean up any stale pending checkout sessions for this user that never created an order
             $staleSessions = CheckoutSession::where('user_id', $user->id)
@@ -588,6 +648,8 @@ class OrderService
                 'shipping_methods' => $shippingMethodPreferences,
                 'checkout_snapshot' => [
                     'promotion_id' => $promotion?->id,
+                    'is_buy_now' => $isBuyNow,
+                    'cart_item_ids' => $checkedOutCartItemIds,
                     'subtotal_amount' => round($parentSubtotal, 2),
                     'shipping_amount' => round($parentShipping, 2),
                     'discount_amount' => round($parentDiscount, 2),

@@ -21,22 +21,24 @@ class MediaController extends Controller
     public function upload(Request $request): JsonResponse
     {
         $folder = (string) $request->input('folder', 'products');
-        $allowedMimes = $folder === 'documents'
-            ? 'mimes:jpeg,png,jpg,webp,pdf'
-            : 'mimes:jpeg,png,jpg,webp,gif,mp4,mov,webm';
+        $allowedMimes = match ($folder) {
+            'documents' => 'mimes:jpeg,png,jpg,webp,pdf',
+            'branding' => 'mimes:jpeg,png,jpg,webp,gif,svg,ico',
+            default => 'mimes:jpeg,png,jpg,webp,gif,mp4,mov,webm',
+        };
 
         $request->validate([
             'file' => ['required_without:files', 'file', $allowedMimes, 'max:20480'], // max 20MB
             'files' => ['nullable', 'array', 'max:10'],
             'files.*' => ['file', $allowedMimes, 'max:20480'],
-            'folder' => ['nullable', 'string', 'in:users,stores,products,categories,brands,reviews,documents,messages'],
+            'folder' => ['nullable', 'string', 'in:users,stores,products,categories,reviews,documents,messages,branding'],
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
         ]);
 
         $user = $request->user();
 
-        // Only admins may upload into global categories/brands folders
-        if (in_array($folder, ['categories', 'brands'], true) && ! $user->isAdmin()) {
+        // Only admins may upload into global categories/branding folders
+        if (in_array($folder, ['categories', 'branding'], true) && ! $user->isAdmin()) {
             return $this->errorResponse('Unauthorized to upload media to this folder.', null, 403);
         }
 

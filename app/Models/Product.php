@@ -19,7 +19,6 @@ class Product extends Model
         'store_id',
         'category_id',
         'subcategory_id',
-        'brand_id',
         'name',
         'slug',
         'sku',
@@ -69,11 +68,6 @@ class Product extends Model
     public function subcategory(): BelongsTo
     {
         return $this->belongsTo(Category::class, 'subcategory_id');
-    }
-
-    public function brand(): BelongsTo
-    {
-        return $this->belongsTo(Brand::class);
     }
 
     public function images(): HasMany

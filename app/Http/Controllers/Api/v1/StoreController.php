@@ -70,7 +70,6 @@ class StoreController extends Controller
                 'images',
                 'variants',
                 'category',
-                'brand',
                 'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
             ])
             ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
