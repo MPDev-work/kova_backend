@@ -20,7 +20,7 @@ class EnsureActiveUserMiddleware
         if ($user && $user->status !== 'active') {
             return response()->json([
                 'success' => false,
-                'message' => "Your account is currently {$user->status}. Please contact support.",
+                'message' => 'Your account is currently unavailable. Please contact support for help.',
                 'errors' => (object) [],
             ], 403);
         }

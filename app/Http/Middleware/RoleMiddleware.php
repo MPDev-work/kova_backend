@@ -20,21 +20,21 @@ class RoleMiddleware
         if (! $user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthenticated.',
+                'message' => 'Please sign in to continue.',
             ], 401);
         }
 
         if ($user->status !== 'active') {
             return response()->json([
                 'success' => false,
-                'message' => "Your account is {$user->status}. Please contact support.",
+                'message' => 'Your account is currently unavailable. Please contact support for help.',
             ], 403);
         }
 
         if (! empty($roles) && ! $user->hasRole($roles)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthorized access. Insufficient role permissions.',
+                'message' => 'You do not have permission to access this area.',
             ], 403);
         }
 

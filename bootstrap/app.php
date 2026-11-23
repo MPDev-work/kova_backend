@@ -39,9 +39,13 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (ValidationException $e, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
+                $firstError = collect($e->errors())->flatten()->first();
+
                 return response()->json([
                     'success' => false,
-                    'message' => $e->getMessage() ?: 'Validation failed.',
+                    'message' => is_string($firstError) && $firstError !== ''
+                        ? $firstError
+                        : 'Please check your information and try again.',
                     'errors' => $e->errors(),
                 ], $e->status);
             }
@@ -51,7 +55,7 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*') || $request->expectsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Unauthenticated.',
+                    'message' => 'Please sign in to continue.',
                     'errors' => (object) [],
                 ], 401);
             }
@@ -59,9 +63,14 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $exceptions->render(function (AuthorizationException|AccessDeniedHttpException $e, Request $request) {
             if ($request->is('api/*') || $request->expectsJson()) {
+                $msg = trim((string) $e->getMessage());
+                if ($msg === '' || strcasecmp($msg, 'This action is unauthorized.') === 0 || strcasecmp($msg, 'Forbidden.') === 0) {
+                    $msg = 'You do not have permission to do that.';
+                }
+
                 return response()->json([
                     'success' => false,
-                    'message' => $e->getMessage() ?: 'Forbidden.',
+                    'message' => $msg,
                     'errors' => (object) [],
                 ], 403);
             }
@@ -71,7 +80,7 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*') || $request->expectsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Resource not found.',
+                    'message' => 'We could not find what you were looking for.',
                     'errors' => (object) [],
                 ], 404);
             }
@@ -81,7 +90,7 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*') || $request->expectsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Method not allowed.',
+                    'message' => 'That action is not available right now.',
                     'errors' => (object) [],
                 ], 405);
             }
@@ -91,7 +100,7 @@ return Application::configure(basePath: dirname(__DIR__))
             if ($request->is('api/*') || $request->expectsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Too many requests. Please try again later.',
+                    'message' => "You've tried too many times. Please wait a minute and try again.",
                     'errors' => (object) [],
                 ], 429);
             }

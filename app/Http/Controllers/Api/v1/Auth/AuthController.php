@@ -154,8 +154,8 @@ class AuthController extends Controller
         }
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
-            return $this->errorResponse('Invalid email/phone or password credentials.', [
-                'identifier' => ['These credentials do not match our records.'],
+            return $this->errorResponse('Email or phone number or password was not correct.', [
+                'identifier' => ['Email or phone number or password was not correct.'],
             ], 422);
         }
 
@@ -167,7 +167,7 @@ class AuthController extends Controller
         }
 
         if (! in_array($user->status, ['active', 'deactivated', 'pending_deletion'], true)) {
-            return $this->errorResponse("Your account is currently {$user->status}. Please contact support.", null, 403);
+            return $this->errorResponse('Your account is currently unavailable. Please contact support for help.', null, 403);
         }
 
         $channel = $isEmailLogin ? 'email' : 'phone';
@@ -242,19 +242,19 @@ class AuthController extends Controller
             ->first();
 
         if (! $challenge) {
-            return $this->errorResponse('This verification session has expired. Please sign in again.', null, 422);
+            return $this->errorResponse('Your sign-in session expired. Please sign in again.', null, 422);
         }
 
         if (now()->gt($challenge->expires_at)) {
             DB::table('login_challenges')->where('id', $challenge->id)->delete();
 
-            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
+            return $this->errorResponse('This verification code has expired. Please request a new one.', null, 422);
         }
 
         if ((int) $challenge->attempts >= 5) {
             DB::table('login_challenges')->where('id', $challenge->id)->delete();
 
-            return $this->errorResponse('Too many incorrect attempts. Please sign in again to get a new code.', null, 429);
+            return $this->errorResponse("You've tried too many times. Please sign in again to get a new code.", null, 429);
         }
 
         if (! Hash::check($validated['code'], $challenge->code_hash)) {
@@ -262,8 +262,8 @@ class AuthController extends Controller
             if ($nextAttempts >= 5) {
                 DB::table('login_challenges')->where('id', $challenge->id)->delete();
 
-                return $this->errorResponse('Too many incorrect attempts. Please sign in again to get a new code.', [
-                    'code' => ['Too many incorrect attempts.'],
+                return $this->errorResponse("You've tried too many times. Please sign in again to get a new code.", [
+                    'code' => ["You've tried too many times. Please sign in again to get a new code."],
                 ], 429);
             }
 
@@ -274,8 +274,13 @@ class AuthController extends Controller
                     'updated_at' => now(),
                 ]);
 
-            return $this->errorResponse('Invalid verification code. Please check and try again.', [
-                'code' => ['The verification code is incorrect.'],
+            $remaining = 5 - $nextAttempts;
+            $codeErr = $remaining === 1
+                ? 'That verification code is not correct. You have 1 try left.'
+                : 'That verification code is not correct. Please check and try again.';
+
+            return $this->errorResponse($codeErr, [
+                'code' => [$codeErr],
             ], 422);
         }
 
@@ -616,15 +621,70 @@ class AuthController extends Controller
      */
     public function forgotPassword(Request $request): JsonResponse
     {
-        $request->validate(['email' => ['required', 'email']]);
+        $validated = $request->validate(['email' => ['required', 'email']]);
+        $email = strtolower(trim((string) $validated['email']));
 
-        $status = Password::sendResetLink(
-            $request->only('email')
-        );
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        if (! $user) {
+            return $this->errorResponse(
+                'We could not find an account with that email address.',
+                ['email' => ['We could not find an account with that email address.']],
+                422
+            );
+        }
 
-        return $status === Password::RESET_LINK_SENT
-            ? $this->successResponse(null, 'Password reset link sent to your email.')
-            : $this->errorResponse('Unable to send password reset link.', ['email' => [__($status)]], 422);
+        $throttleSeconds = (int) config('auth.passwords.users.throttle', 60);
+        if ($throttleSeconds > 0) {
+            $existingToken = DB::table('password_reset_tokens')
+                ->where('email', $user->email)
+                ->first();
+
+            if ($existingToken && ! empty($existingToken->created_at)) {
+                $retryAt = \Illuminate\Support\Carbon::parse($existingToken->created_at)->addSeconds($throttleSeconds);
+                if (now()->lt($retryAt)) {
+                    $waitSeconds = max(1, (int) ceil(now()->diffInSeconds($retryAt, false)));
+                    $waitMessage = "Please wait {$waitSeconds} seconds before requesting another reset link.";
+
+                    return $this->errorResponse($waitMessage, ['email' => [$waitMessage]], 429);
+                }
+            }
+        }
+
+        try {
+            $status = Password::sendResetLink(['email' => $user->email]);
+        } catch (\Throwable $e) {
+            DB::table('password_reset_tokens')->where('email', $user->email)->delete();
+            Log::warning('Password reset email delivery failed: '.$e->getMessage());
+
+            return $this->errorResponse(
+                'We could not send the reset email right now. Please try again in a moment.',
+                null,
+                503
+            );
+        }
+
+        if ($status === Password::RESET_LINK_SENT) {
+            return $this->successResponse(
+                null,
+                'We sent a password reset link to your email. Please check your inbox and spam folder.'
+            );
+        }
+
+        if ($status === Password::RESET_THROTTLED) {
+            $msg = 'Please wait a minute before requesting another reset link.';
+
+            return $this->errorResponse($msg, ['email' => [$msg]], 429);
+        }
+
+        if ($status === Password::INVALID_USER) {
+            $msg = 'We could not find an account with that email address.';
+
+            return $this->errorResponse($msg, ['email' => [$msg]], 422);
+        }
+
+        $fallbackMsg = 'We could not send the password reset link right now. Please try again.';
+
+        return $this->errorResponse($fallbackMsg, ['email' => [$fallbackMsg]], 422);
     }
 
     /**
@@ -637,6 +697,10 @@ class AuthController extends Controller
             'email' => ['required', 'email'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
         ]);
+
+        $email = strtolower(trim((string) $validated['email']));
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        $validated['email'] = $user?->email ?? $email;
 
         $status = Password::reset(
             $validated,
@@ -652,9 +716,28 @@ class AuthController extends Controller
             }
         );
 
-        return $status === Password::PASSWORD_RESET
-            ? $this->successResponse(null, 'Password has been reset successfully.')
-            : $this->errorResponse('Unable to reset password.', ['email' => [__($status)]], 422);
+        if ($status === Password::PASSWORD_RESET) {
+            return $this->successResponse(
+                null,
+                'Your password has been updated. Please sign in with your new password.'
+            );
+        }
+
+        if ($status === Password::INVALID_TOKEN) {
+            $msg = 'This reset link has expired or was already used. Please request a new one.';
+
+            return $this->errorResponse($msg, ['email' => [$msg]], 422);
+        }
+
+        if ($status === Password::INVALID_USER) {
+            $msg = 'We could not find an account with that email address.';
+
+            return $this->errorResponse($msg, ['email' => [$msg]], 422);
+        }
+
+        $fallbackMsg = 'We could not reset your password. Please request a new reset link.';
+
+        return $this->errorResponse($fallbackMsg, ['email' => [$fallbackMsg]], 422);
     }
 
     /**

@@ -18,7 +18,7 @@ class TenantIsolationMiddleware
         if (! $user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthenticated.',
+                'message' => 'Please sign in to continue.',
             ], 401);
         }
 
@@ -31,7 +31,7 @@ class TenantIsolationMiddleware
         if (! $store) {
             return response()->json([
                 'success' => false,
-                'message' => 'No store associated with your account.',
+                'message' => 'No store is linked to your account.',
             ], 403);
         }
 
@@ -45,7 +45,7 @@ class TenantIsolationMiddleware
             if ($id !== $store->id) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Tenant isolation violation: Unauthorized access to another store resource.',
+                    'message' => 'You can only manage your own store.',
                 ], 403);
             }
         }

@@ -225,8 +225,8 @@ class UserController extends Controller
         }
 
         if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('Invalid verification code. Please check and try again.', [
-                'code' => ['The verification code is incorrect.'],
+            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
+                'code' => ['That verification code is not correct. Please check and try again.'],
             ], 422);
         }
 
@@ -300,8 +300,8 @@ class UserController extends Controller
         $user = $request->user();
 
         if (! Hash::check($validated['current_password'], $user->password)) {
-            return $this->errorResponse('Current password does not match.', [
-                'current_password' => ['Incorrect current password.'],
+            return $this->errorResponse('Your current password is not correct.', [
+                'current_password' => ['Your current password is not correct.'],
             ], 422);
         }
 
@@ -455,8 +455,8 @@ class UserController extends Controller
         }
 
         if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('Invalid verification code. Please check and try again.', [
-                'code' => ['The verification code is incorrect.'],
+            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
+                'code' => ['That verification code is not correct. Please check and try again.'],
             ], 422);
         }
 
@@ -616,8 +616,8 @@ class UserController extends Controller
         }
 
         if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('Invalid verification code. Please check and try again.', [
-                'code' => ['The verification code is incorrect.'],
+            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
+                'code' => ['That verification code is not correct. Please check and try again.'],
             ], 422);
         }
 
@@ -665,8 +665,8 @@ class UserController extends Controller
         }
 
         if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('Invalid verification code. Please check and try again.', [
-                'code' => ['The verification code is incorrect.'],
+            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
+                'code' => ['That verification code is not correct. Please check and try again.'],
             ], 422);
         }
 

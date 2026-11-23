@@ -18,7 +18,7 @@ class ApprovedStoreMiddleware
         if (! $user) {
             return response()->json([
                 'success' => false,
-                'message' => 'Unauthenticated.',
+                'message' => 'Please sign in to continue.',
             ], 401);
         }
 
@@ -32,14 +32,14 @@ class ApprovedStoreMiddleware
         if (! $store) {
             return response()->json([
                 'success' => false,
-                'message' => 'No store found associated with your account. Please submit a store application.',
+                'message' => 'No store is linked to your account yet. Please apply to open a store first.',
             ], 404);
         }
 
         if ($store->status !== 'approved') {
             return response()->json([
                 'success' => false,
-                'message' => "Your store access is currently '{$store->status}'. Only approved stores may access store management.",
+                'message' => 'Your store is not approved yet. You can access Seller Center once it is approved.',
                 'store_status' => $store->status,
             ], 403);
         }
