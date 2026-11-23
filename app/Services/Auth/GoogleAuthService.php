@@ -116,6 +116,10 @@ class GoogleAuthService
             $user->save();
         }
 
+        $user->timestamps = false;
+        $user->forceFill(['last_active_at' => now()])->save();
+        $user->timestamps = true;
+
         $user->load(['roles', 'store']);
         $token = $user->createToken($deviceName)->plainTextToken;
 

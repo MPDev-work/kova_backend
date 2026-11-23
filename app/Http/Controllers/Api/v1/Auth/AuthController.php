@@ -531,7 +531,7 @@ class AuthController extends Controller
             $targetPath = '/';
             if ($roleSlugs->contains('admin') || $roleSlugs->contains('root_admin')) {
                 $targetPath = '/admin';
-            } elseif ($roleSlugs->contains('store_owner') || $authedUser->store !== null) {
+            } elseif ($roleSlugs->contains('store_owner') || ($authedUser->store && $authedUser->store->isApproved())) {
                 $targetPath = '/seller';
             }
 
