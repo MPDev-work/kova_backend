@@ -81,20 +81,33 @@ class AdminUserController extends Controller
     }
 
     /**
-     * Update user roles.
+     * Update user role (strict single primary role: admin > store_owner > customer).
      */
     public function updateRoles(int $id, Request $request): JsonResponse
     {
         $request->validate([
-            'roles' => ['required', 'array'],
+            'roles' => ['required', 'array', 'min:1'],
             'roles.*' => ['string', 'exists:roles,slug'],
         ]);
 
         $user = User::findOrFail($id);
-        $roleIds = Role::whereIn('slug', $request->input('roles'))->pluck('id');
+        $requested = collect($request->input('roles'))
+            ->map(fn ($r) => strtolower(trim((string) $r)))
+            ->unique()
+            ->values();
 
+        // Enforce single mutually exclusive primary workspace role
+        if ($requested->contains('admin')) {
+            $primarySlug = 'admin';
+        } elseif ($requested->contains('store_owner')) {
+            $primarySlug = 'store_owner';
+        } else {
+            $primarySlug = 'customer';
+        }
+
+        $roleIds = Role::where('slug', $primarySlug)->pluck('id');
         $user->roles()->sync($roleIds);
 
-        return $this->successResponse($user->load('roles'), 'User roles updated.');
+        return $this->successResponse($user->load('roles'), 'User role updated.');
     }
 }

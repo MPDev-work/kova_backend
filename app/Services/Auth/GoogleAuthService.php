@@ -100,8 +100,31 @@ class GoogleAuthService
                 $user->roles()->attach($customerRole->id);
             }
         } else {
-            if ($user->status !== 'active') {
+            if ($user->status === 'pending_deletion' && $user->deletion_scheduled_at && now()->gte($user->deletion_scheduled_at)) {
+                $user->tokens()->delete();
+                $user->forceDelete();
+
+                throw new RuntimeException('This account has been permanently deleted.');
+            }
+
+            if (! in_array($user->status, ['active', 'deactivated', 'pending_deletion'], true)) {
                 throw new RuntimeException("Your account is currently {$user->status}. Please contact support.");
+            }
+
+            if ($user->status === 'deactivated' || $user->status === 'pending_deletion') {
+                $previousStatus = $user->status;
+                $user->status = 'active';
+                $user->deactivated_at = null;
+                $user->deletion_scheduled_at = null;
+                AuditLog::log(
+                    $previousStatus === 'pending_deletion' ? 'account_deletion_cancelled' : 'account_reactivated',
+                    User::class,
+                    $user->id,
+                    $user->store?->id,
+                    null,
+                    null,
+                    $user->id
+                );
             }
 
             if (empty($user->google_id)) {

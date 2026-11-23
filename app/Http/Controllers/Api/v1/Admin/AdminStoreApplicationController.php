@@ -76,7 +76,10 @@ class AdminStoreApplicationController extends Controller
                 $store->description = $application->store_description;
             }
             $store->status = 'approved';
-            $store->is_verified = true;
+            // Keep verified badge separate from store approval so Root Admin grants verification explicitly
+            if (! $store->exists) {
+                $store->is_verified = false;
+            }
             $store->address = $application->store_address;
             if ($application->province) {
                 $store->province = $application->province;
@@ -95,10 +98,19 @@ class AdminStoreApplicationController extends Controller
             $store->save();
             $approvedStore = $store;
 
-            // Switch user account to store_owner role
-            $role = Role::where('slug', 'store_owner')->first();
-            if ($role) {
-                $application->user->roles()->syncWithoutDetaching([$role->id]);
+            // Permanently switch user account from customer to store_owner (single role)
+            $storeOwnerRole = Role::where('slug', 'store_owner')->first();
+            if ($storeOwnerRole) {
+                $targetUser = $application->user;
+                if ($targetUser && ! $targetUser->isAdmin()) {
+                    $targetUser->roles()->sync([$storeOwnerRole->id]);
+                } elseif ($targetUser) {
+                    $customerRoleId = Role::where('slug', 'customer')->value('id');
+                    if ($customerRoleId) {
+                        $targetUser->roles()->detach($customerRoleId);
+                    }
+                    $targetUser->roles()->syncWithoutDetaching([$storeOwnerRole->id]);
+                }
             }
 
             UserNotification::create([

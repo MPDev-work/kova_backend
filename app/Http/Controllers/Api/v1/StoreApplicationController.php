@@ -101,15 +101,24 @@ class StoreApplicationController extends Controller
         $store->phone = $validated['phone'];
         $store->email = $validated['email'];
         $store->status = $autoApprove ? 'approved' : 'pending';
-        if ($autoApprove) {
-            $store->is_verified = true;
+        if (! $store->exists) {
+            $store->is_verified = false;
         }
         $store->save();
 
         if ($autoApprove) {
+            // Permanently switch customer role to store_owner (single role)
             $storeOwnerRole = Role::where('slug', 'store_owner')->first();
             if ($storeOwnerRole) {
-                $user->roles()->syncWithoutDetaching([$storeOwnerRole->id]);
+                if (! $user->isAdmin()) {
+                    $user->roles()->sync([$storeOwnerRole->id]);
+                } else {
+                    $customerRoleId = Role::where('slug', 'customer')->value('id');
+                    if ($customerRoleId) {
+                        $user->roles()->detach($customerRoleId);
+                    }
+                    $user->roles()->syncWithoutDetaching([$storeOwnerRole->id]);
+                }
             }
 
             UserNotification::create([

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Models\User;
 use App\Services\Cloudinary\MediaService;
 use App\Services\Notification\PhoneNumberService;
 use App\Services\Notification\SmsOtpService;
@@ -312,22 +313,381 @@ class UserController extends Controller
         return $this->successResponse(null, 'Password changed successfully.');
     }
 
+    /**
+     * Step 1: Send a 6-digit verification code to a NEW email address or phone number before updating it.
+     */
+    public function sendContactChangeCode(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'channel' => ['required', 'string', 'in:email,phone'],
+            'value' => ['required', 'string', 'max:255'],
+        ]);
+
+        $channel = $validated['channel'];
+        $rawValue = trim($validated['value']);
+        $codeChannel = $channel === 'email' ? 'change_email' : 'change_phone';
+
+        if ($channel === 'email') {
+            $newEmail = strtolower($rawValue);
+            if (! filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
+                return $this->errorResponse('Please enter a valid email address.', [
+                    'value' => ['Please enter a valid email address.'],
+                ], 422);
+            }
+            if ($newEmail === strtolower((string) $user->email)) {
+                return $this->errorResponse('This is already your current email address.', [
+                    'value' => ['Please enter a different email address.'],
+                ], 422);
+            }
+            $exists = User::withTrashed()
+                ->whereRaw('LOWER(email) = ?', [$newEmail])
+                ->where('id', '!=', $user->id)
+                ->exists();
+            if ($exists) {
+                return $this->errorResponse('This email address is already used by another account.', [
+                    'value' => ['This email address is already used by another account.'],
+                ], 422);
+            }
+            $target = $newEmail;
+        } else {
+            $normalized = $this->phoneNumberService->normalize($rawValue);
+            if ($normalized === null) {
+                return $this->errorResponse('Please enter a valid phone number.', [
+                    'value' => ['Please enter a valid phone number (e.g. 012 345 678 or +855 12 345 678).'],
+                ], 422);
+            }
+            if ($normalized === $user->phone_e164 && $user->phone_verified_at !== null) {
+                return $this->errorResponse('This is already your current verified phone number.', [
+                    'value' => ['Please enter a different phone number.'],
+                ], 422);
+            }
+            if ($this->phoneNumberService->isTakenByAnotherUser($normalized, $user->id)) {
+                return $this->errorResponse('This phone number is already used by another account.', [
+                    'value' => ['This phone number is already used by another account.'],
+                ], 422);
+            }
+            $target = $normalized;
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $expiresAt = now()->addMinutes(10);
+
+        DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', $codeChannel)
+            ->delete();
+
+        $rowId = DB::table('user_verification_codes')->insertGetId([
+            'user_id' => $user->id,
+            'channel' => $codeChannel,
+            'target' => $target,
+            'code_hash' => Hash::make($code),
+            'expires_at' => $expiresAt,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        if ($channel === 'email') {
+            try {
+                Mail::raw(
+                    "Your Kova email change verification code is: {$code}\n\nEnter this code to confirm updating your email address to {$target}. This code expires in 10 minutes.",
+                    function ($message) use ($target) {
+                        $message->to($target)->subject('Confirm your new Kova email address');
+                    }
+                );
+            } catch (\Throwable $e) {
+                DB::table('user_verification_codes')->where('id', $rowId)->delete();
+                Log::warning('Contact change email OTP failed: '.$e->getMessage());
+
+                return $this->errorResponse('Unable to send verification email right now. Please try again shortly.', null, 503);
+            }
+        } else {
+            $delivery = $this->smsOtpService->sendOtp($target, $code);
+            if (! $delivery['sent']) {
+                DB::table('user_verification_codes')->where('id', $rowId)->delete();
+
+                return $this->errorResponse(
+                    $delivery['error'] ?? 'Unable to send SMS verification code right now.',
+                    ['value' => [$delivery['error'] ?? 'Unable to send SMS verification code.']],
+                    503
+                );
+            }
+        }
+
+        return $this->successResponse([
+            'channel' => $channel,
+            'target' => $target,
+            'expires_in_seconds' => 600,
+        ], "Verification code sent to {$target}.");
+    }
+
+    /**
+     * Step 2: Confirm 6-digit OTP and apply the new email address or phone number.
+     */
+    public function confirmContactChangeCode(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'channel' => ['required', 'string', 'in:email,phone'],
+            'code' => ['required', 'string', 'digits:6'],
+        ]);
+
+        $channel = $validated['channel'];
+        $codeChannel = $channel === 'email' ? 'change_email' : 'change_phone';
+
+        $record = DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', $codeChannel)
+            ->latest('id')
+            ->first();
+
+        if (! $record) {
+            return $this->errorResponse('No pending verification code found. Please request a new code.', null, 422);
+        }
+
+        if (now()->gt($record->expires_at)) {
+            DB::table('user_verification_codes')->where('id', $record->id)->delete();
+
+            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
+        }
+
+        if (! Hash::check($validated['code'], $record->code_hash)) {
+            return $this->errorResponse('Invalid verification code. Please check and try again.', [
+                'code' => ['The verification code is incorrect.'],
+            ], 422);
+        }
+
+        if ($channel === 'email') {
+            $newEmail = strtolower(trim($record->target));
+            $exists = User::withTrashed()
+                ->whereRaw('LOWER(email) = ?', [$newEmail])
+                ->where('id', '!=', $user->id)
+                ->exists();
+            if ($exists) {
+                return $this->errorResponse('This email address is already used by another account.', null, 422);
+            }
+
+            $oldEmail = $user->email;
+            $user->email = $newEmail;
+            $user->email_verified_at = now();
+            $user->save();
+
+            AuditLog::log('email_changed', get_class($user), $user->id, $user->store?->id, ['email' => $oldEmail], ['email' => $newEmail], $user->id);
+        } else {
+            $normalized = $this->phoneNumberService->normalize($record->target);
+            if ($normalized === null || $this->phoneNumberService->isTakenByAnotherUser($normalized, $user->id)) {
+                return $this->errorResponse('This phone number is already used by another account.', null, 422);
+            }
+
+            $oldPhone = $user->phone;
+            $user->phone = $normalized;
+            $user->phone_e164 = $normalized;
+            $user->phone_verified_at = now();
+            $user->save();
+
+            AuditLog::log('phone_changed', get_class($user), $user->id, $user->store?->id, ['phone' => $oldPhone], ['phone' => $normalized], $user->id);
+        }
+
+        DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', $codeChannel)
+            ->delete();
+
+        return $this->successResponse($user->fresh()->load(['roles', 'store']), $channel === 'email'
+            ? 'Email address updated and verified.'
+            : 'Phone number updated and verified.');
+    }
+
+    /**
+     * Send a 6-digit security verification code before deactivating or scheduling deletion of an account.
+     */
+    public function sendSecurityActionCode(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'action' => ['required', 'string', 'in:deactivate,delete'],
+            'channel' => ['required', 'string', 'in:email,phone'],
+        ]);
+
+        $action = $validated['action'];
+        $channel = $validated['channel'];
+        $codeChannel = $action === 'deactivate' ? 'act_deactivate' : 'act_delete';
+
+        if ($channel === 'email') {
+            $target = strtolower(trim((string) ($user->email ?? '')));
+            if ($target === '') {
+                return $this->errorResponse('No email address is linked to your account.', null, 422);
+            }
+        } else {
+            $target = $this->phoneNumberService->normalize($user->phone_e164 ?: $user->phone);
+            if ($target === null) {
+                return $this->errorResponse('No valid phone number is linked to your account.', null, 422);
+            }
+        }
+
+        $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $expiresAt = now()->addMinutes(10);
+
+        DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', $codeChannel)
+            ->delete();
+
+        $rowId = DB::table('user_verification_codes')->insertGetId([
+            'user_id' => $user->id,
+            'channel' => $codeChannel,
+            'target' => $target,
+            'code_hash' => Hash::make($code),
+            'expires_at' => $expiresAt,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $actionLabel = $action === 'deactivate' ? 'account deactivation' : 'account deletion (30-day grace period)';
+
+        if ($channel === 'email') {
+            try {
+                Mail::raw(
+                    "Your Kova verification code for {$actionLabel} is: {$code}\n\nThis code expires in 10 minutes. If you did not request this, change your password immediately.",
+                    function ($message) use ($target, $action) {
+                        $subject = $action === 'deactivate'
+                            ? 'Confirm Kova account deactivation'
+                            : 'Confirm Kova account deletion';
+                        $message->to($target)->subject($subject);
+                    }
+                );
+            } catch (\Throwable $e) {
+                DB::table('user_verification_codes')->where('id', $rowId)->delete();
+                Log::warning("Security action ({$action}) email OTP failed: ".$e->getMessage());
+
+                return $this->errorResponse('Unable to send verification email right now. Please try again shortly.', null, 503);
+            }
+        } else {
+            $delivery = $this->smsOtpService->sendOtp($target, $code);
+            if (! $delivery['sent']) {
+                DB::table('user_verification_codes')->where('id', $rowId)->delete();
+
+                return $this->errorResponse(
+                    $delivery['error'] ?? 'Unable to send SMS verification code right now.',
+                    null,
+                    503
+                );
+            }
+        }
+
+        return $this->successResponse([
+            'action' => $action,
+            'channel' => $channel,
+            'target' => $target,
+            'expires_in_seconds' => 600,
+        ], "Verification code sent to {$target}.");
+    }
+
+    /**
+     * Temporarily deactivate user account after verifying 6-digit OTP.
+     * Signing back in reactivates the account automatically.
+     */
+    public function deactivateAccount(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'digits:6'],
+        ]);
+
+        $record = DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', 'act_deactivate')
+            ->latest('id')
+            ->first();
+
+        if (! $record) {
+            return $this->errorResponse('Please request a verification code first.', null, 422);
+        }
+
+        if (now()->gt($record->expires_at)) {
+            DB::table('user_verification_codes')->where('id', $record->id)->delete();
+
+            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
+        }
+
+        if (! Hash::check($validated['code'], $record->code_hash)) {
+            return $this->errorResponse('Invalid verification code. Please check and try again.', [
+                'code' => ['The verification code is incorrect.'],
+            ], 422);
+        }
+
+        DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', 'act_deactivate')
+            ->delete();
+
+        $user->status = 'deactivated';
+        $user->deactivated_at = now();
+        $user->save();
+        $user->tokens()->delete();
+
+        AuditLog::log('account_deactivated', get_class($user), $user->id, $user->store?->id, null, null, $user->id);
+
+        return $this->successResponse(null, 'Your account has been deactivated. Sign back in anytime to reactivate it.');
+    }
+
+    /**
+     * Schedule account for permanent deletion after 30 days (requires 6-digit OTP verification).
+     * If the user signs back in within 30 days, deletion is automatically cancelled.
+     */
     public function deleteAccount(Request $request): JsonResponse
     {
         $user = $request->user();
-        $oldAvatar = $user->avatar;
-        $user->status = 'deleted';
-        $user->avatar = null;
-        $user->phone = null;
-        $user->phone_e164 = null;
-        $user->save();
-        $user->tokens()->delete();
-        $user->delete();
 
-        if ($oldAvatar) {
-            $this->mediaService->deleteByUrlOrMedia($oldAvatar);
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'digits:6'],
+        ]);
+
+        $record = DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', 'act_delete')
+            ->latest('id')
+            ->first();
+
+        if (! $record) {
+            return $this->errorResponse('Please request a verification code first.', null, 422);
         }
 
-        return $this->successResponse(null, 'Your account has been deleted.');
+        if (now()->gt($record->expires_at)) {
+            DB::table('user_verification_codes')->where('id', $record->id)->delete();
+
+            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
+        }
+
+        if (! Hash::check($validated['code'], $record->code_hash)) {
+            return $this->errorResponse('Invalid verification code. Please check and try again.', [
+                'code' => ['The verification code is incorrect.'],
+            ], 422);
+        }
+
+        DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', 'act_delete')
+            ->delete();
+
+        $scheduledAt = now()->addDays(30);
+        $user->status = 'pending_deletion';
+        $user->deletion_scheduled_at = $scheduledAt;
+        $user->save();
+        $user->tokens()->delete();
+
+        AuditLog::log('account_deletion_scheduled', get_class($user), $user->id, $user->store?->id, null, [
+            'deletion_scheduled_at' => $scheduledAt->toIso8601String(),
+        ], $user->id);
+
+        return $this->successResponse([
+            'deletion_scheduled_at' => $scheduledAt->toIso8601String(),
+            'grace_period_days' => 30,
+        ], 'Your account is scheduled for permanent deletion in 30 days. Sign back in before then to cancel.');
     }
 }

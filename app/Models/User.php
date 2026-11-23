@@ -30,6 +30,8 @@ class User extends Authenticatable
         'google_id',
         'avatar',
         'status',
+        'deactivated_at',
+        'deletion_scheduled_at',
         'email_verified_at',
         'phone_verified_at',
         'last_active_at',
@@ -51,6 +53,8 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
             'last_active_at' => 'datetime',
+            'deactivated_at' => 'datetime',
+            'deletion_scheduled_at' => 'datetime',
             'password' => 'hashed',
         ];
     }

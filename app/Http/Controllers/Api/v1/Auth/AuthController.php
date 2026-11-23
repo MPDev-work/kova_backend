@@ -159,7 +159,14 @@ class AuthController extends Controller
             ], 422);
         }
 
-        if ($user->status !== 'active') {
+        if ($user->status === 'pending_deletion' && $user->deletion_scheduled_at && now()->gte($user->deletion_scheduled_at)) {
+            $user->tokens()->delete();
+            $user->forceDelete();
+
+            return $this->errorResponse('This account has been permanently deleted.', null, 403);
+        }
+
+        if (! in_array($user->status, ['active', 'deactivated', 'pending_deletion'], true)) {
             return $this->errorResponse("Your account is currently {$user->status}. Please contact support.", null, 403);
         }
 
@@ -273,7 +280,21 @@ class AuthController extends Controller
         }
 
         $user = User::find($challenge->user_id);
-        if (! $user || $user->status !== 'active') {
+        if (! $user) {
+            DB::table('login_challenges')->where('id', $challenge->id)->delete();
+
+            return $this->errorResponse('This account is no longer active.', null, 403);
+        }
+
+        if ($user->status === 'pending_deletion' && $user->deletion_scheduled_at && now()->gte($user->deletion_scheduled_at)) {
+            DB::table('login_challenges')->where('id', $challenge->id)->delete();
+            $user->tokens()->delete();
+            $user->forceDelete();
+
+            return $this->errorResponse('This account has been permanently deleted.', null, 403);
+        }
+
+        if (! in_array($user->status, ['active', 'deactivated', 'pending_deletion'], true)) {
             DB::table('login_challenges')->where('id', $challenge->id)->delete();
 
             return $this->errorResponse('This account is no longer active.', null, 403);
@@ -281,7 +302,13 @@ class AuthController extends Controller
 
         DB::table('login_challenges')->where('id', $challenge->id)->delete();
 
+        $previousStatus = $user->status;
         $updates = ['last_active_at' => now()];
+        if ($previousStatus === 'deactivated' || $previousStatus === 'pending_deletion') {
+            $updates['status'] = 'active';
+            $updates['deactivated_at'] = null;
+            $updates['deletion_scheduled_at'] = null;
+        }
         if ($challenge->channel === 'email' && $user->email_verified_at === null) {
             $updates['email_verified_at'] = now();
         }
@@ -296,14 +323,26 @@ class AuthController extends Controller
         $user->load(['roles', 'store']);
         $token = $user->createToken($validated['device_name'] ?? 'auth-token')->plainTextToken;
 
+        if ($previousStatus === 'pending_deletion') {
+            AuditLog::log('account_deletion_cancelled', User::class, $user->id, $user->store?->id, null, null, $user->id);
+        } elseif ($previousStatus === 'deactivated') {
+            AuditLog::log('account_reactivated', User::class, $user->id, $user->store?->id, null, null, $user->id);
+        }
+
         AuditLog::log('user_logged_in', User::class, $user->id, $user->store?->id, null, [
             'verified_via' => $challenge->channel,
         ], $user->id);
 
+        $loginMessage = match ($previousStatus) {
+            'pending_deletion' => 'Welcome back! Your scheduled account deletion has been cancelled.',
+            'deactivated' => 'Welcome back! Your account has been reactivated.',
+            default => 'Login successful.',
+        };
+
         return $this->successResponse([
             'user' => $this->formatUser($user),
             'token' => $token,
-        ], 'Login successful.');
+        ], $loginMessage);
     }
 
     /**
@@ -325,7 +364,7 @@ class AuthController extends Controller
         }
 
         $user = User::find($challenge->user_id);
-        if (! $user || $user->status !== 'active') {
+        if (! $user || ! in_array($user->status, ['active', 'deactivated', 'pending_deletion'], true)) {
             DB::table('login_challenges')->where('id', $challenge->id)->delete();
 
             return $this->errorResponse('This account is no longer active.', null, 403);

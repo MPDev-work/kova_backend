@@ -142,6 +142,10 @@ Route::prefix('v1')->group(function () {
             Route::post('change-password', [UserController::class, 'changePassword']);
             Route::post('verify/send', [UserController::class, 'sendVerificationCode'])->middleware('throttle:10,1');
             Route::post('verify/confirm', [UserController::class, 'confirmVerificationCode'])->middleware('throttle:15,1');
+            Route::post('contact/change/send', [UserController::class, 'sendContactChangeCode'])->middleware('throttle:10,1');
+            Route::post('contact/change/confirm', [UserController::class, 'confirmContactChangeCode'])->middleware('throttle:15,1');
+            Route::post('security/action-code', [UserController::class, 'sendSecurityActionCode'])->middleware('throttle:10,1');
+            Route::post('deactivate', [UserController::class, 'deactivateAccount']);
             Route::delete('delete-account', [UserController::class, 'deleteAccount']);
         });
 
