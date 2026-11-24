@@ -30,7 +30,9 @@ class StoreProductController extends Controller
         $store = $request->user()->store;
 
         $query = Product::where('store_id', $store->id)
-            ->with(['primaryImage', 'category']);
+            ->with(['primaryImage', 'category'])
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews');
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
@@ -175,6 +177,8 @@ class StoreProductController extends Controller
         $store = $request->user()->store;
         $product = Product::where('store_id', $store->id)
             ->with(['images', 'attributes', 'variants', 'category', 'subcategory'])
+            ->withAvg('reviews', 'rating')
+            ->withCount('reviews')
             ->findOrFail($id);
 
         return $this->successResponse($product);
