@@ -51,7 +51,11 @@ class SmsOtpService
 
         try {
             $to = ltrim($phoneE164, '+');
-            $response = Http::timeout(15)
+            $response = Http::connectTimeout(20)
+                ->timeout(25)
+                ->withOptions([
+                    'force_ip_resolve' => 'v4',
+                ])
                 ->withHeaders([
                     'X-Secret' => $secret,
                     'Accept' => 'application/json',
@@ -107,7 +111,11 @@ class SmsOtpService
         }
 
         try {
-            $response = Http::timeout(15)
+            $response = Http::connectTimeout(20)
+                ->timeout(25)
+                ->withOptions([
+                    'force_ip_resolve' => 'v4',
+                ])
                 ->withBasicAuth($sid, $token)
                 ->asForm()
                 ->post("https://api.twilio.com/2010-04-01/Accounts/{$sid}/Messages.json", [
@@ -162,7 +170,11 @@ class SmsOtpService
         }
 
         try {
-            $response = Http::timeout(15)
+            $response = Http::connectTimeout(20)
+                ->timeout(25)
+                ->withOptions([
+                    'force_ip_resolve' => 'v4',
+                ])
                 ->post('https://rest.nexmo.com/sms/json', [
                     'api_key' => $apiKey,
                     'api_secret' => $apiSecret,

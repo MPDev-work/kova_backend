@@ -329,14 +329,19 @@ class UserController extends Controller
         $rawValue = trim($validated['value']);
         $codeChannel = $channel === 'email' ? 'change_email' : 'change_phone';
 
+        $currentEmail = strtolower(trim((string) $user->email));
+
         if ($channel === 'email') {
+            if ($currentEmail === '' || ! filter_var($currentEmail, FILTER_VALIDATE_EMAIL)) {
+                return $this->errorResponse('Your account does not have a valid current email address to receive the verification code.', null, 422);
+            }
             $newEmail = strtolower($rawValue);
             if (! filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
                 return $this->errorResponse('Please enter a valid email address.', [
                     'value' => ['Please enter a valid email address.'],
                 ], 422);
             }
-            if ($newEmail === strtolower((string) $user->email)) {
+            if ($newEmail === $currentEmail) {
                 return $this->errorResponse('This is already your current email address.', [
                     'value' => ['Please enter a different email address.'],
                 ], 422);
@@ -392,9 +397,9 @@ class UserController extends Controller
         if ($channel === 'email') {
             try {
                 Mail::raw(
-                    "Your Kova email change verification code is: {$code}\n\nEnter this code to confirm updating your email address to {$target}. This code expires in 10 minutes.",
-                    function ($message) use ($target) {
-                        $message->to($target)->subject('Confirm your new Kova email address');
+                    "Your Kova email change verification code is: {$code}\n\nEnter this code to confirm changing your email address from {$currentEmail} to {$target}. If you did not request this change, please secure your account immediately. This code expires in 10 minutes.",
+                    function ($message) use ($currentEmail) {
+                        $message->to($currentEmail)->subject('Confirm your Kova email address change');
                     }
                 );
             } catch (\Throwable $e) {
@@ -416,11 +421,14 @@ class UserController extends Controller
             }
         }
 
+        $sentTo = $channel === 'email' ? $currentEmail : $target;
+
         return $this->successResponse([
             'channel' => $channel,
             'target' => $target,
+            'sent_to' => $sentTo,
             'expires_in_seconds' => 600,
-        ], "Verification code sent to {$target}.");
+        ], "Verification code sent to {$sentTo}.");
     }
 
     /**
