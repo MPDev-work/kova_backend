@@ -3,8 +3,13 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
+use App\Models\Category;
 use App\Models\PlatformSetting;
+use App\Models\Product;
+use App\Models\Store;
+use App\Models\User;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Cache;
 
 class SettingsController extends Controller
 {
@@ -30,6 +35,20 @@ class SettingsController extends Controller
             'cloudinary_enabled' => ! empty(config('cloudinary.cloud_name')) && ! empty(config('cloudinary.api_key')) && ! empty(config('cloudinary.api_secret')),
             'bakong_environment' => config('bakong.environment', 'production'),
         ];
+
+        $formatted['stats'] = Cache::remember('public_platform_stats', 60, function (): array {
+            return [
+                'total_users' => User::where('status', 'active')->count(),
+                'total_products' => Product::published()
+                    ->whereHas('store', fn ($q) => $q->where('status', 'approved'))
+                    ->count(),
+                'total_stores' => Store::where('status', 'approved')->count(),
+                'verified_stores' => Store::where('status', 'approved')
+                    ->where('is_verified', true)
+                    ->count(),
+                'total_categories' => Category::where('is_active', true)->count(),
+            ];
+        });
 
         return $this->successResponse($formatted);
     }
