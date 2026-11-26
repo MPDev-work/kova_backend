@@ -28,8 +28,10 @@ use App\Http\Controllers\Api\v1\SettingsController;
 use App\Http\Controllers\Api\v1\ShippingController;
 use App\Http\Controllers\Api\v1\StoreApplicationController;
 use App\Http\Controllers\Api\v1\StoreController;
+use App\Http\Controllers\Api\v1\StoreFollowController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreAnalyticsController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreBakongController;
+use App\Http\Controllers\Api\v1\StoreOwner\StoreFollowerController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreInventoryController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreOrderController;
 use App\Http\Controllers\Api\v1\StoreOwner\StorePayoutController;
@@ -181,8 +183,15 @@ Route::prefix('v1')->group(function () {
             Route::delete('{id}', [MediaController::class, 'destroy']);
         });
 
+        // Store Following
+        Route::prefix('stores')->group(function () {
+            Route::post('{id}/follow', [StoreFollowController::class, 'follow']);
+            Route::delete('{id}/follow', [StoreFollowController::class, 'unfollow']);
+        });
+
         // Customer Specific Features
         Route::prefix('customer')->group(function () {
+            Route::get('following', [StoreFollowController::class, 'index']);
             Route::get('addresses', [CustomerDashboardController::class, 'addresses']);
             Route::post('addresses', [CustomerDashboardController::class, 'storeAddress']);
             Route::put('addresses/{id}', [CustomerDashboardController::class, 'updateAddress']);
@@ -275,6 +284,9 @@ Route::prefix('v1')->group(function () {
 
                 // Customer Reviews
                 Route::get('reviews', [StoreReviewController::class, 'index']);
+
+                // Store Followers
+                Route::get('followers', [StoreFollowerController::class, 'index']);
 
                 // Customer Support Messages
                 Route::prefix('tickets')->group(function () {

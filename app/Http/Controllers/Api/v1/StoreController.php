@@ -28,10 +28,26 @@ class StoreController extends Controller
             $query->where('is_verified', true);
         }
 
-        $stores = $query->withCount('products')
+        $stores = $query->withCount(['products', 'followers'])
             ->orderBy('is_verified', 'desc')
             ->orderBy('name')
             ->paginate($request->input('per_page', 15));
+
+        $authUser = $request->user('sanctum');
+        $followedIds = [];
+        if ($authUser && $stores->count() > 0) {
+            $storeIds = $stores->getCollection()->pluck('id')->all();
+            $followedIds = $authUser->followedStores()
+                ->whereIn('stores.id', $storeIds)
+                ->pluck('stores.id')
+                ->all();
+        }
+        $followedLookup = array_flip($followedIds);
+        $stores->getCollection()->transform(function (Store $store) use ($followedLookup) {
+            $store->setAttribute('is_following', isset($followedLookup[$store->id]));
+
+            return $store;
+        });
 
         return $this->successResponse($stores);
     }
@@ -39,15 +55,21 @@ class StoreController extends Controller
     /**
      * Public store profile by slug or ID.
      */
-    public function show(string $slugOrId): JsonResponse
+    public function show(Request $request, string $slugOrId): JsonResponse
     {
         $store = Store::where('status', 'approved')
             ->where(function ($query) use ($slugOrId) {
                 $query->where('slug', $slugOrId)->orWhere('id', $slugOrId);
             })
-            ->withCount(['products', 'reviews'])
+            ->withCount(['products', 'reviews', 'followers'])
             ->with(['shippingMethods' => fn ($q) => $q->where('is_active', true)])
             ->firstOrFail();
+
+        $authUser = $request->user('sanctum');
+        $store->setAttribute(
+            'is_following',
+            $authUser ? $authUser->followedStores()->where('stores.id', $store->id)->exists() : false
+        );
 
         return $this->successResponse($store);
     }

@@ -119,6 +119,11 @@ class User extends Authenticatable
         return $this->hasOne(Store::class);
     }
 
+    public function followedStores(): BelongsToMany
+    {
+        return $this->belongsToMany(Store::class, 'store_followers')->withTimestamps();
+    }
+
     public function storeApplications(): HasMany
     {
         return $this->hasMany(StoreApplication::class);
