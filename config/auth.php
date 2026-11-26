@@ -114,4 +114,17 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Login OTP Verification
+    |--------------------------------------------------------------------------
+    |
+    | Controls whether password sign-in requires a second-step 6-digit OTP
+    | sent via email or SMS. Set AUTH_LOGIN_OTP_ENABLED=false to pause OTP
+    | verification without removing the OTP system.
+    |
+    */
+
+    'login_otp_enabled' => filter_var(env('AUTH_LOGIN_OTP_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+
 ];

@@ -170,6 +170,10 @@ class AuthController extends Controller
             return $this->errorResponse('Your account is currently unavailable. Please contact support for help.', null, 403);
         }
 
+        if (! config('auth.login_otp_enabled', false)) {
+            return $this->completeLogin($user, $validated['device_name'] ?? 'auth-token');
+        }
+
         $channel = $isEmailLogin ? 'email' : 'phone';
         $target = $this->resolveUserChannelTarget($user, $channel);
 
@@ -307,6 +311,18 @@ class AuthController extends Controller
 
         DB::table('login_challenges')->where('id', $challenge->id)->delete();
 
+        return $this->completeLogin(
+            $user,
+            $validated['device_name'] ?? 'auth-token',
+            $challenge->channel
+        );
+    }
+
+    /**
+     * Finalize sign-in, reactivate eligible accounts, record audit logs, and issue Sanctum token.
+     */
+    protected function completeLogin(User $user, string $deviceName = 'auth-token', ?string $verifiedVia = null): JsonResponse
+    {
         $previousStatus = $user->status;
         $updates = ['last_active_at' => now()];
         if ($previousStatus === 'deactivated' || $previousStatus === 'pending_deletion') {
@@ -314,10 +330,10 @@ class AuthController extends Controller
             $updates['deactivated_at'] = null;
             $updates['deletion_scheduled_at'] = null;
         }
-        if ($challenge->channel === 'email' && $user->email_verified_at === null) {
+        if ($verifiedVia === 'email' && $user->email_verified_at === null) {
             $updates['email_verified_at'] = now();
         }
-        if ($challenge->channel === 'phone' && $user->phone_verified_at === null) {
+        if ($verifiedVia === 'phone' && $user->phone_verified_at === null) {
             $updates['phone_verified_at'] = now();
         }
 
@@ -326,7 +342,7 @@ class AuthController extends Controller
         $user->timestamps = true;
 
         $user->load(['roles', 'store']);
-        $token = $user->createToken($validated['device_name'] ?? 'auth-token')->plainTextToken;
+        $token = $user->createToken($deviceName)->plainTextToken;
 
         if ($previousStatus === 'pending_deletion') {
             AuditLog::log('account_deletion_cancelled', User::class, $user->id, $user->store?->id, null, null, $user->id);
@@ -334,9 +350,9 @@ class AuthController extends Controller
             AuditLog::log('account_reactivated', User::class, $user->id, $user->store?->id, null, null, $user->id);
         }
 
-        AuditLog::log('user_logged_in', User::class, $user->id, $user->store?->id, null, [
-            'verified_via' => $challenge->channel,
-        ], $user->id);
+        AuditLog::log('user_logged_in', User::class, $user->id, $user->store?->id, null, array_filter([
+            'verified_via' => $verifiedVia ?? 'password',
+        ]), $user->id);
 
         $loginMessage = match ($previousStatus) {
             'pending_deletion' => 'Welcome back! Your scheduled account deletion has been cancelled.',
