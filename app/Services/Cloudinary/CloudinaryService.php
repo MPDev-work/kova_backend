@@ -51,7 +51,7 @@ class CloudinaryService
         $mimeType = strtolower((string) ($file instanceof UploadedFile ? $file->getMimeType() : mime_content_type($file)));
         $extension = strtolower((string) ($file instanceof UploadedFile ? $file->getClientOriginalExtension() : pathinfo((string) $file, PATHINFO_EXTENSION)));
 
-        $audioExtensions = ['webm', 'ogg', 'oga', 'mp3', 'wav', 'm4a', 'aac', 'opus', 'mpeg'];
+        $audioExtensions = ['webm', 'weba', 'ogg', 'oga', 'mp3', 'mpga', 'wav', 'm4a', 'mp4a', 'aac', 'adts', 'opus', 'mpeg'];
         $videoExtensions = ['mp4', 'mov'];
 
         if (isset($options['resource_type'])) {

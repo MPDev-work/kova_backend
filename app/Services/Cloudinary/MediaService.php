@@ -16,7 +16,7 @@ class MediaService
 
     public const BROWSER_IMAGE_EXTENSIONS = 'jpeg,jpg,png,gif,webp,avif,bmp,ico,svg,tif,tiff,jfif,heic,heif,apng';
 
-    public const CHAT_AUDIO_EXTENSIONS = 'webm,ogg,oga,mp3,wav,m4a,mp4,aac,mpeg,opus';
+    public const CHAT_AUDIO_EXTENSIONS = 'webm,weba,ogg,oga,mp3,mpga,wav,m4a,mp4a,mp4,aac,adts,mpeg,opus';
 
     public const FOLDERS = [
         'users' => 'kova/users',
