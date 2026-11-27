@@ -221,10 +221,10 @@ class MediaUploadAndVoiceReceiptChatTest extends TestCase
                 ],
             ],
         ])->assertStatus(201)
-            ->assertJsonPath('data.metadata.voice.duration_seconds', 12);
+            ->assertJsonPath('data.message.metadata.voice.duration_seconds', 12);
 
         // Customer notification preview says "Sent a voice message"
-        $this->assertDatabaseHas('notifications', [
+        $this->assertDatabaseHas('user_notifications', [
             'user_id' => $customer->id,
             'body' => 'Sent a voice message',
         ]);
