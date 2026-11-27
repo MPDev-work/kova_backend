@@ -85,7 +85,12 @@ class MediaService
 
         $audioExts = explode(',', self::CHAT_AUDIO_EXTENSIONS);
         if (str_starts_with($mime, 'audio/') || ($folderType === 'messages' && in_array($ext, $audioExts, true))) {
-            return ['resource_type' => 'video'];
+            // Transcode voice messages to universal MP3 on upload so iOS Safari, Android, and desktop
+            // browsers all get valid duration headers, range seeking, and reliable first-tap playback.
+            return [
+                'resource_type' => 'video',
+                'format' => 'mp3',
+            ];
         }
 
         if (

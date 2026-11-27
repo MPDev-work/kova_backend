@@ -26,20 +26,15 @@ class BakongPaymentController extends Controller
     {
         $transaction = BakongTransaction::where('bill_number', $billNumberOrMd5)
             ->orWhere('qr_md5', $billNumberOrMd5)
-            ->with(['store', 'childOrder', 'parentOrder'])
+            ->with(['store.bakongAccount', 'childOrder', 'parentOrder'])
             ->firstOrFail();
 
         // If already successful, return immediately
         if ($transaction->payment_status === 'successful') {
-            return $this->successResponse([
-                'payment_status' => 'successful',
-                'amount' => (float) $transaction->amount,
-                'currency' => $transaction->currency,
-                'verified_at' => $transaction->verified_at,
-                'order_number' => $transaction->childOrder?->order_number,
-                'parent_order_number' => $transaction->parentOrder?->order_number,
-                'parent_order_status' => $transaction->parentOrder?->payment_status,
-            ], 'Payment already verified and paid.');
+            return $this->successResponse(
+                $this->buildSuccessPayload($transaction),
+                'Payment already verified and paid.'
+            );
         }
 
         // If already expired in DB, return awaiting-payment timeout state with 0 external Bakong API calls.
@@ -67,18 +62,12 @@ class BakongPaymentController extends Controller
 
         if ($verification && ! empty($verification['verified'])) {
             $this->transactionService->markAsSuccessful($transaction, $verification);
-            $transaction->refresh()->load(['childOrder', 'parentOrder']);
+            $transaction->refresh()->load(['store.bakongAccount', 'childOrder', 'parentOrder']);
 
-            return $this->successResponse([
-                'payment_status' => 'successful',
-                'amount' => (float) $transaction->amount,
-                'currency' => $transaction->currency,
-                'verified_at' => now(),
-                'hash' => $verification['hash'] ?? null,
-                'order_number' => $transaction->childOrder?->order_number,
-                'parent_order_number' => $transaction->parentOrder?->order_number,
-                'parent_order_status' => $transaction->parentOrder?->payment_status,
-            ], 'Payment verified successfully.');
+            return $this->successResponse(
+                $this->buildSuccessPayload($transaction, $verification),
+                'Payment verified successfully.'
+            );
         }
 
         // If still unpaid and past expiration, mark QR expired and save order as awaiting payment (pending)
@@ -138,6 +127,49 @@ class BakongPaymentController extends Controller
             'expires_at' => $transaction->expires_at,
             'seconds_remaining' => max(0, now()->diffInSeconds($transaction->expires_at, false)),
         ], 'Waiting for payment confirmation...');
+    }
+
+    /**
+     * Build a structured Bakong payment receipt payload for confirmed transactions.
+     *
+     * @param  array<string, mixed>|null  $verification
+     * @return array<string, mixed>
+     */
+    protected function buildSuccessPayload(BakongTransaction $transaction, ?array $verification = null): array
+    {
+        $raw = is_array($transaction->raw_response) ? $transaction->raw_response : [];
+        $rawData = isset($raw['data']) && is_array($raw['data']) ? $raw['data'] : $raw;
+
+        $hash = $transaction->bakong_hash
+            ?: ($verification['hash'] ?? $rawData['hash'] ?? null);
+        $fromAccountId = $verification['from_account_id']
+            ?? $rawData['fromAccountId']
+            ?? null;
+        $toAccountId = $verification['to_account_id']
+            ?? $rawData['toAccountId']
+            ?? $transaction->store?->bakongAccount?->bakong_account_id
+            ?? null;
+        $merchantName = $transaction->store?->bakongAccount?->merchant_name
+            ?: $transaction->store?->name;
+        $payerName = $transaction->parentOrder?->customer_name
+            ?: $transaction->childOrder?->customer_name;
+
+        return [
+            'payment_status' => 'successful',
+            'amount' => (float) $transaction->amount,
+            'currency' => $transaction->currency,
+            'verified_at' => $transaction->verified_at ?? now(),
+            'hash' => $hash,
+            'bill_number' => $transaction->bill_number,
+            'transaction_reference' => $transaction->transaction_reference,
+            'from_account_id' => $fromAccountId,
+            'to_account_id' => $toAccountId,
+            'merchant_name' => $merchantName,
+            'payer_name' => $payerName,
+            'order_number' => $transaction->childOrder?->order_number,
+            'parent_order_number' => $transaction->parentOrder?->order_number,
+            'parent_order_status' => $transaction->parentOrder?->payment_status,
+        ];
     }
 
     /**
