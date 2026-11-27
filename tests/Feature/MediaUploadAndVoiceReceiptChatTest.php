@@ -187,7 +187,7 @@ class MediaUploadAndVoiceReceiptChatTest extends TestCase
             'customer_email' => $customer->email,
             'customer_phone' => '012345678',
             'store_id' => $store->id,
-            'parent_order_id' => $parentOrder->id,
+            'parent_id' => $parentOrder->id,
             'order_number' => 'KOVA-TEST-1001-S1',
             'subtotal_amount' => 25.00,
             'shipping_amount' => 2.00,
