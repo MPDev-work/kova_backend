@@ -12,6 +12,12 @@ use Illuminate\Support\Facades\Log;
 
 class MediaService
 {
+    public const MAX_UPLOAD_KB = 20480; // 20 MB
+
+    public const BROWSER_IMAGE_EXTENSIONS = 'jpeg,jpg,png,gif,webp,avif,bmp,ico,svg,tif,tiff,jfif,heic,heif,apng';
+
+    public const CHAT_AUDIO_EXTENSIONS = 'webm,ogg,oga,mp3,wav,m4a,mp4,aac,mpeg,opus';
+
     public const FOLDERS = [
         'users' => 'kova/users',
         'stores' => 'kova/stores',
@@ -21,6 +27,7 @@ class MediaService
         'reviews' => 'kova/reviews',
         'documents' => 'kova/documents',
         'messages' => 'kova/messages',
+        'branding' => 'kova/branding',
     ];
 
     public function __construct(
@@ -30,20 +37,21 @@ class MediaService
     /**
      * Store uploaded media.
      *
-     * @param  string  $folderType  ('users', 'stores', 'products', 'categories', 'brands', 'reviews', 'documents')
-     *
-     * @throws ValidationException
+     * @param  string  $folderType  ('users', 'stores', 'products', 'categories', 'brands', 'reviews', 'documents', 'messages', 'branding')
+     * @param  string  $preset  ('standard', 'avatar', 'logo', 'banner', 'full')
      */
     public function uploadMedia(
         UploadedFile $file,
         User $user,
         string $folderType = 'products',
-        ?int $storeId = null
+        ?int $storeId = null,
+        string $preset = 'standard'
     ): Media {
         $folder = self::FOLDERS[$folderType] ?? 'kova/general';
+        $options = $this->buildUploadOptions($file, $preset, $folderType);
 
         // Perform Cloudinary upload
-        $result = $this->cloudinaryService->upload($file, $folder);
+        $result = $this->cloudinaryService->upload($file, $folder, $options);
 
         return DB::transaction(function () use ($user, $storeId, $result, $folder) {
             return Media::create([
@@ -58,6 +66,66 @@ class MediaService
                 'folder' => $folder,
             ]);
         });
+    }
+
+    /**
+     * Build Cloudinary upload transformation options based on media type and target preset.
+     * Downscales only when source dimensions exceed the target bounds (never upscales),
+     * while preserving full resolution for store banners and vector/audio/video assets.
+     *
+     * @return array<string, mixed>
+     */
+    protected function buildUploadOptions(UploadedFile $file, string $preset, string $folderType): array
+    {
+        $mime = strtolower((string) $file->getMimeType());
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+
+        $audioExts = explode(',', self::CHAT_AUDIO_EXTENSIONS);
+        if (str_starts_with($mime, 'audio/') || ($folderType === 'messages' && in_array($ext, $audioExts, true))) {
+            return ['resource_type' => 'video'];
+        }
+
+        if (
+            str_starts_with($mime, 'video/')
+            || $mime === 'application/pdf'
+            || $ext === 'pdf'
+            || $ext === 'svg'
+            || str_contains($mime, 'svg')
+            || $ext === 'ico'
+            || str_contains($mime, 'icon')
+        ) {
+            return [];
+        }
+
+        if ($preset === 'banner' || $preset === 'full') {
+            return [];
+        }
+
+        if ($preset === 'avatar' || $preset === 'logo') {
+            return [
+                'transformation' => [
+                    ['width' => 256, 'height' => 256, 'crop' => 'limit'],
+                ],
+            ];
+        }
+
+        // Standard preset: downscale to 720p only if larger than 720p (preserve portrait vs landscape)
+        $maxW = 1280;
+        $maxH = 720;
+        $realPath = $file->getRealPath();
+        if (is_string($realPath) && $realPath !== '') {
+            $dimensions = @getimagesize($realPath);
+            if (is_array($dimensions) && isset($dimensions[0], $dimensions[1]) && $dimensions[1] > $dimensions[0]) {
+                $maxW = 720;
+                $maxH = 1280;
+            }
+        }
+
+        return [
+            'transformation' => [
+                ['width' => $maxW, 'height' => $maxH, 'crop' => 'limit'],
+            ],
+        ];
     }
 
     /**

@@ -191,10 +191,18 @@ class SupportTicket extends Model
             $urls = array_merge($urls, $this->attachments);
         }
 
-        $messageAttachments = $this->messages()->pluck('attachments');
-        foreach ($messageAttachments as $list) {
-            if (is_array($list)) {
-                $urls = array_merge($urls, $list);
+        $messages = $this->messages()->get(['attachments', 'metadata']);
+        foreach ($messages as $msg) {
+            if (is_array($msg->attachments)) {
+                $urls = array_merge($urls, $msg->attachments);
+            }
+            if (is_array($msg->metadata)) {
+                if (! empty($msg->metadata['voice']['url'])) {
+                    $urls[] = (string) $msg->metadata['voice']['url'];
+                }
+                if (! empty($msg->metadata['receipt']['image_url'])) {
+                    $urls[] = (string) $msg->metadata['receipt']['image_url'];
+                }
             }
         }
 

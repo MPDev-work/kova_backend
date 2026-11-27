@@ -77,8 +77,11 @@ class StoreProfileController extends Controller
     public function updateBranding(Request $request): JsonResponse
     {
         $request->validate([
-            'logo' => ['nullable', 'file', 'mimes:jpeg,png,jpg,webp', 'max:5120'],
-            'banner' => ['nullable', 'file', 'mimes:jpeg,png,jpg,webp', 'max:10240'],
+            'logo' => ['nullable', 'file', 'mimes:'.MediaService::BROWSER_IMAGE_EXTENSIONS, 'max:'.MediaService::MAX_UPLOAD_KB],
+            'banner' => ['nullable', 'file', 'mimes:'.MediaService::BROWSER_IMAGE_EXTENSIONS, 'max:'.MediaService::MAX_UPLOAD_KB],
+        ], [
+            'logo.max' => 'Store logo exceeds the 20MB maximum size limit.',
+            'banner.max' => 'Store banner exceeds the 20MB maximum size limit.',
         ]);
 
         $user = $request->user();
@@ -91,7 +94,8 @@ class StoreProfileController extends Controller
                 $request->file('logo'),
                 $user,
                 'stores',
-                $store->id
+                $store->id,
+                'logo'
             );
             $store->logo = $media->secure_url;
         }
@@ -101,7 +105,8 @@ class StoreProfileController extends Controller
                 $request->file('banner'),
                 $user,
                 'stores',
-                $store->id
+                $store->id,
+                'banner'
             );
             $store->banner = $media->secure_url;
         }

@@ -265,7 +265,9 @@ class UserController extends Controller
     public function updateAvatar(Request $request): JsonResponse
     {
         $request->validate([
-            'avatar' => ['required', 'file', 'mimes:jpeg,png,jpg,webp', 'max:5120'], // 5MB max
+            'avatar' => ['required', 'file', 'mimes:'.MediaService::BROWSER_IMAGE_EXTENSIONS, 'max:'.MediaService::MAX_UPLOAD_KB],
+        ], [
+            'avatar.max' => 'File exceeds the 20MB maximum size limit and was ignored.',
         ]);
 
         $user = $request->user();
@@ -274,7 +276,9 @@ class UserController extends Controller
         $media = $this->mediaService->uploadMedia(
             $request->file('avatar'),
             $user,
-            'users'
+            'users',
+            null,
+            'avatar'
         );
 
         $user->avatar = $media->secure_url;

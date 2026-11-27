@@ -291,6 +291,7 @@ Route::prefix('v1')->group(function () {
                 // Customer Support Messages
                 Route::prefix('tickets')->group(function () {
                     Route::get('/', [StoreTicketController::class, 'index']);
+                    Route::post('start', [StoreTicketController::class, 'startConversation']);
                     Route::post('bulk-action', [StoreTicketController::class, 'bulkAction']);
                     Route::post('mark-all-read', [StoreTicketController::class, 'markAllRead']);
                     Route::get('{id}', [StoreTicketController::class, 'show']);

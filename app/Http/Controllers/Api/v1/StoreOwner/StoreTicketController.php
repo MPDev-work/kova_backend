@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\v1\StoreOwner;
 
 use App\Http\Controllers\Controller;
+use App\Models\Order;
 use App\Models\SupportTicket;
 use App\Models\SupportTicketMessage;
 use App\Models\UserNotification;
@@ -78,6 +79,82 @@ class StoreTicketController extends Controller
     }
 
     /**
+     * Find an existing conversation with an order's customer or create a new one so the seller can send a receipt or message.
+     */
+    public function startConversation(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'order_id' => ['required', 'integer'],
+        ]);
+
+        $user = $request->user();
+        $store = $user->store;
+        $order = Order::where('store_id', $store->id)
+            ->children()
+            ->with('parent:id,order_number')
+            ->findOrFail($validated['order_id']);
+
+        $customerUserId = (int) $order->user_id;
+        if (! $customerUserId) {
+            return $this->errorResponse('This order does not have a linked customer account.', null, 422);
+        }
+
+        $displayOrderNumber = $order->parent?->order_number
+            ?? preg_replace('/-S\d+$/', '', (string) $order->order_number);
+
+        $ticket = SupportTicket::where('user_id', $customerUserId)
+            ->where('store_id', $store->id)
+            ->latest('updated_at')
+            ->first();
+
+        if ($ticket) {
+            $dirty = false;
+            if ($ticket->staff_deleted_at !== null) {
+                $ticket->staff_deleted_at = null;
+                $dirty = true;
+            }
+            if ($ticket->customer_deleted_at !== null) {
+                $ticket->customer_deleted_at = null;
+                $dirty = true;
+            }
+            if ($ticket->order_id === null) {
+                $ticket->order_id = $order->parent_id ?: $order->id;
+                $dirty = true;
+            }
+            if ($dirty) {
+                $ticket->save();
+            }
+        } else {
+            $now = now();
+            $ticket = SupportTicket::create([
+                'user_id' => $customerUserId,
+                'store_id' => $store->id,
+                'order_id' => $order->parent_id ?: $order->id,
+                'ticket_number' => 'TCK-'.date('Ymd').'-'.strtoupper(Str::random(4)),
+                'subject' => "Order #{$displayOrderNumber}",
+                'message' => '',
+                'attachments' => null,
+                'priority' => 'medium',
+                'status' => 'open',
+                'customer_last_read_at' => $now,
+                'staff_last_read_at' => $now,
+            ]);
+        }
+
+        $ticket->load([
+            'user:id,name,email,avatar,last_active_at',
+            'store:id,user_id,name,slug,logo,is_verified',
+            'store.owner:id,last_active_at',
+            'order:id,order_number',
+            'latestMessage',
+            'messages.user:id,name,avatar',
+        ]);
+        $ticket->attachViewerState($user);
+
+        return $this->successResponse($ticket, 'Conversation ready.');
+    }
+
+    /**
      * View a single customer message thread for this store.
      */
     public function show(int $id, Request $request): JsonResponse
@@ -141,9 +218,22 @@ class StoreTicketController extends Controller
         $ticket->save();
 
         if ($ticket->user_id !== $request->user()->id) {
+            $hasVoice = is_array($metadata['voice'] ?? null) && ! empty($metadata['voice']['url']);
+            $card = is_array($metadata['context_card'] ?? null) ? $metadata['context_card'] : null;
+            $cardFallback = $card
+                ? (! empty($card['order_number'])
+                    ? "Order #{$card['order_number']}: ".($card['product_name'] ?? 'Order update')
+                    : 'Product: '.($card['product_name'] ?? 'Product update'))
+                : null;
             $preview = $messageText !== ''
                 ? Str::limit($messageText, 120)
-                : (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos');
+                : ($hasVoice
+                    ? 'Sent a voice message'
+                    : ($cardFallback
+                        ? Str::limit($cardFallback, 120)
+                        : (count($attachments) > 0
+                            ? (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos')
+                            : 'New message')));
             UserNotification::notifyUser(
                 $ticket->user_id,
                 'message',

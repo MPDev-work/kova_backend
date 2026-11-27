@@ -48,9 +48,25 @@ class CloudinaryService
         $filePath = $file instanceof UploadedFile ? $file->getRealPath() : $file;
         $originalFilename = $file instanceof UploadedFile ? $file->getClientOriginalName() : basename($file);
         $fileSize = $file instanceof UploadedFile ? $file->getSize() : filesize($file);
-        $mimeType = $file instanceof UploadedFile ? $file->getMimeType() : mime_content_type($file);
+        $mimeType = strtolower((string) ($file instanceof UploadedFile ? $file->getMimeType() : mime_content_type($file)));
+        $extension = strtolower((string) ($file instanceof UploadedFile ? $file->getClientOriginalExtension() : pathinfo((string) $file, PATHINFO_EXTENSION)));
 
-        $resourceType = str_starts_with($mimeType, 'video/') ? 'video' : 'image';
+        $audioExtensions = ['webm', 'ogg', 'oga', 'mp3', 'wav', 'm4a', 'aac', 'opus', 'mpeg'];
+        $videoExtensions = ['mp4', 'mov'];
+
+        if (isset($options['resource_type'])) {
+            $resourceType = (string) $options['resource_type'];
+        } elseif (
+            str_starts_with($mimeType, 'video/')
+            || str_starts_with($mimeType, 'audio/')
+            || in_array($extension, array_merge($audioExtensions, $videoExtensions), true)
+        ) {
+            $resourceType = 'video';
+        } elseif ($mimeType === 'application/pdf' || $extension === 'pdf') {
+            $resourceType = 'raw';
+        } else {
+            $resourceType = 'image';
+        }
 
         if (! $this->isConfigured) {
             throw new \RuntimeException(

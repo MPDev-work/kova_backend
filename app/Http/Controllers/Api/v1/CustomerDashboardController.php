@@ -439,6 +439,7 @@ class CustomerDashboardController extends Controller
         $ticket->save();
 
         $card = is_array($metadata['context_card'] ?? null) ? $metadata['context_card'] : null;
+        $hasVoice = is_array($metadata['voice'] ?? null) && ! empty($metadata['voice']['url']);
         $cardFallback = $card
             ? (! empty($card['order_number'])
                 ? "Order #{$card['order_number']}: ".($card['product_name'] ?? 'Order inquiry')
@@ -446,9 +447,13 @@ class CustomerDashboardController extends Controller
             : null;
         $preview = $messageText !== ''
             ? Str::limit($messageText, 120)
-            : ($cardFallback
-                ? Str::limit($cardFallback, 120)
-                : (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos'));
+            : ($hasVoice
+                ? 'Sent a voice message'
+                : ($cardFallback
+                    ? Str::limit($cardFallback, 120)
+                    : (count($attachments) > 0
+                        ? (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos')
+                        : 'New message')));
         $actionUrl = "/help/tickets/{$ticket->id}";
 
         if ($isStaffReply) {

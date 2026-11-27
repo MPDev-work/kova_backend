@@ -136,9 +136,22 @@ class AdminTicketController extends Controller
         $ticket->save();
 
         if ($ticket->user_id !== $request->user()->id) {
+            $hasVoice = is_array($metadata['voice'] ?? null) && ! empty($metadata['voice']['url']);
+            $card = is_array($metadata['context_card'] ?? null) ? $metadata['context_card'] : null;
+            $cardFallback = $card
+                ? (! empty($card['order_number'])
+                    ? "Order #{$card['order_number']}: ".($card['product_name'] ?? 'Order update')
+                    : 'Product: '.($card['product_name'] ?? 'Product update'))
+                : null;
             $preview = $messageText !== ''
                 ? Str::limit($messageText, 120)
-                : (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos');
+                : ($hasVoice
+                    ? 'Sent a voice message'
+                    : ($cardFallback
+                        ? Str::limit($cardFallback, 120)
+                        : (count($attachments) > 0
+                            ? (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos')
+                            : 'New message')));
             UserNotification::notifyUser(
                 $ticket->user_id,
                 'message',

@@ -22,19 +22,25 @@ class MediaController extends Controller
     {
         $folder = (string) $request->input('folder', 'products');
         $allowedMimes = match ($folder) {
-            'documents' => 'mimes:jpeg,png,jpg,webp,pdf',
-            'branding' => 'mimes:jpeg,png,jpg,webp,gif,svg,ico',
-            default => 'mimes:jpeg,png,jpg,webp,gif,mp4,mov,webm',
+            'documents' => 'mimes:'.MediaService::BROWSER_IMAGE_EXTENSIONS.',pdf',
+            'branding' => 'mimes:'.MediaService::BROWSER_IMAGE_EXTENSIONS,
+            'messages' => 'mimes:'.MediaService::BROWSER_IMAGE_EXTENSIONS.','.MediaService::CHAT_AUDIO_EXTENSIONS.',mov',
+            default => 'mimes:'.MediaService::BROWSER_IMAGE_EXTENSIONS.',mp4,mov,webm',
         };
 
         $request->validate([
-            'file' => ['required_without:files', 'file', $allowedMimes, 'max:20480'], // max 20MB
+            'file' => ['required_without:files', 'file', $allowedMimes, 'max:'.MediaService::MAX_UPLOAD_KB], // max 20MB
             'files' => ['nullable', 'array', 'max:10'],
-            'files.*' => ['file', $allowedMimes, 'max:20480'],
+            'files.*' => ['file', $allowedMimes, 'max:'.MediaService::MAX_UPLOAD_KB],
             'folder' => ['nullable', 'string', 'in:users,stores,products,categories,reviews,documents,messages,branding'],
+            'preset' => ['nullable', 'string', 'in:standard,avatar,logo,banner,full'],
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
+        ], [
+            'file.max' => 'File exceeds the 20MB maximum size limit.',
+            'files.*.max' => 'Each file must not exceed the 20MB maximum size limit.',
         ]);
 
+        $preset = (string) ($request->input('preset') ?: ($folder === 'users' ? 'avatar' : 'standard'));
         $user = $request->user();
 
         // Only admins may upload into global categories/branding folders
@@ -60,7 +66,8 @@ class MediaController extends Controller
                     $request->file('file'),
                     $user,
                     $folder,
-                    $storeId
+                    $storeId,
+                    $preset
                 );
 
                 return $this->createdResponse($media, 'Image uploaded successfully.');
@@ -74,7 +81,8 @@ class MediaController extends Controller
                         $file,
                         $user,
                         $folder,
-                        $storeId
+                        $storeId,
+                        $preset
                     );
                 }
 

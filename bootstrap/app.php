@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\PostTooLargeException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -93,6 +94,16 @@ return Application::configure(basePath: dirname(__DIR__))
                     'message' => 'That action is not available right now.',
                     'errors' => (object) [],
                 ], 405);
+            }
+        });
+
+        $exceptions->render(function (PostTooLargeException $e, Request $request) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'File exceeds the 20MB maximum size limit and was ignored.',
+                    'errors' => ['file' => ['File exceeds the 20MB maximum size limit.']],
+                ], 413);
             }
         });
 
