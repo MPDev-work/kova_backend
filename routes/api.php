@@ -180,6 +180,7 @@ Route::prefix('v1')->group(function () {
         // Media Upload & Deletion (Centralized Cloudinary)
         Route::prefix('media')->group(function () {
             Route::post('upload', [MediaController::class, 'upload']);
+            Route::post('cleanup', [MediaController::class, 'cleanup']);
             Route::delete('{id}', [MediaController::class, 'destroy']);
         });
 

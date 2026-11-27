@@ -243,12 +243,14 @@ class StoreProductController extends Controller
             }
         });
 
-        // Clean up removed product images from Cloudinary after DB commit
-        foreach ($removedImages as $oldImg) {
-            $this->mediaService->deleteByUrlOrMedia(
-                $oldImg['image_url'] ?? null,
-                $oldImg['media_id'] ?? null,
-                $oldImg['public_id'] ?? null
+        // Clean up removed product images from Cloudinary in the background after response
+        if (! empty($removedImages)) {
+            $this->mediaService->scheduleBulkDelete(
+                array_map(static fn (array $oldImg) => [
+                    'url' => $oldImg['image_url'] ?? null,
+                    'media_id' => $oldImg['media_id'] ?? null,
+                    'public_id' => $oldImg['public_id'] ?? null,
+                ], $removedImages)
             );
         }
 
@@ -349,16 +351,18 @@ class StoreProductController extends Controller
             $product->delete();
         });
 
-        foreach ($imagesToClean as $img) {
-            $this->mediaService->deleteByUrlOrMedia(
-                $img['image_url'],
-                $img['media_id'],
-                $img['public_id']
-            );
-        }
+        $cleanupTargets = array_map(static fn (array $img) => [
+            'url' => $img['image_url'],
+            'media_id' => $img['media_id'],
+            'public_id' => $img['public_id'],
+        ], $imagesToClean);
 
         foreach ($variantUrls as $url) {
-            $this->mediaService->deleteByUrlOrMedia($url);
+            $cleanupTargets[] = ['url' => $url];
+        }
+
+        if (! empty($cleanupTargets)) {
+            $this->mediaService->scheduleBulkDelete($cleanupTargets);
         }
 
         return $this->successResponse(null, 'Product deleted.');

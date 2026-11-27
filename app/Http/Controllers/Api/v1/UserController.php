@@ -285,7 +285,7 @@ class UserController extends Controller
         $user->save();
 
         if ($oldAvatar && $oldAvatar !== $user->avatar) {
-            $this->mediaService->deleteByUrlOrMedia($oldAvatar);
+            $this->mediaService->scheduleDeleteByUrlOrMedia($oldAvatar);
         }
 
         return $this->successResponse([

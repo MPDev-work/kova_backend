@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\PlatformSetting;
 use App\Services\Bakong\BakongService;
+use App\Services\Cloudinary\MediaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -13,7 +14,8 @@ use Illuminate\Support\Facades\Cache;
 class AdminPlatformSettingController extends Controller
 {
     public function __construct(
-        protected BakongService $bakongService
+        protected BakongService $bakongService,
+        protected MediaService $mediaService
     ) {}
 
     private const ENV_MANAGED_KEYS = [
@@ -110,6 +112,15 @@ class AdminPlatformSettingController extends Controller
                 $setting->value = is_array($value) ? json_encode($value) : (string) $value;
                 $setting->save();
                 Cache::forget("platform_setting_{$key}");
+
+                if (
+                    is_string($old)
+                    && $old !== ''
+                    && $old !== $setting->value
+                    && str_contains($old, 'res.cloudinary.com')
+                ) {
+                    $this->mediaService->scheduleDeleteByUrlOrMedia($old);
+                }
 
                 $updated[] = $setting;
                 AuditLog::log('platform_setting_updated', PlatformSetting::class, $setting->id, null, ['val' => $old], ['val' => $setting->value], $request->user()->id);

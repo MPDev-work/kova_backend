@@ -206,8 +206,13 @@ class SupportTicket extends Model
             }
         }
 
-        foreach (array_unique(array_filter($urls)) as $url) {
-            $mediaService->deleteByUrlOrMedia((string) $url);
+        $targets = array_map(
+            static fn ($url) => ['url' => (string) $url],
+            array_values(array_unique(array_filter($urls)))
+        );
+
+        if (! empty($targets)) {
+            $mediaService->scheduleBulkDelete($targets);
         }
     }
 }

@@ -2,8 +2,11 @@
 
 namespace App\Services\Cloudinary;
 
+use App\Models\Category;
 use App\Models\Media;
+use App\Models\PlatformSetting;
 use App\Models\ProductImage;
+use App\Models\Store;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
@@ -129,37 +132,217 @@ class MediaService
     }
 
     /**
-     * Delete media and its Cloudinary asset with authorization check.
+     * Check whether the given user is authorized to delete a media record.
+     */
+    public function canUserDeleteMedia(Media $media, User $user): bool
+    {
+        if ($user->isAdmin()) {
+            return true;
+        }
+
+        if ((int) $media->user_id === (int) $user->id) {
+            return true;
+        }
+
+        if ($media->store_id && $user->store && (int) $media->store_id === (int) $user->store->id) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
+     * Delete media and its Cloudinary asset with authorization check (synchronous).
      *
      * @throws AuthorizationException
      */
     public function deleteMedia(Media $media, User $user): bool
     {
-        // Check ownership or admin status
-        if (! $user->isAdmin() && $media->user_id !== $user->id) {
-            if (! $media->store_id || ! $user->store || $media->store_id !== $user->store->id) {
-                throw new AuthorizationException('You are not authorized to delete this media asset.');
-            }
+        if (! $this->canUserDeleteMedia($media, $user)) {
+            throw new AuthorizationException('You are not authorized to delete this media asset.');
+        }
+
+        if ($this->isAssetStillReferenced($media->secure_url, $media->id)) {
+            return false;
         }
 
         // Delete from Cloudinary
-        $this->cloudinaryService->delete($media->public_id, $media->resource_type);
+        $this->cloudinaryService->delete($media->public_id, $media->resource_type ?: 'image');
 
         // Delete DB record
         return (bool) $media->delete();
     }
 
     /**
+     * Authorize media deletion immediately, then remove the remote Cloudinary asset
+     * and DB record in the background after the HTTP response is sent.
+     *
+     * @throws AuthorizationException
+     */
+    public function scheduleDeleteMedia(Media $media, User $user): void
+    {
+        if (! $this->canUserDeleteMedia($media, $user)) {
+            throw new AuthorizationException('You are not authorized to delete this media asset.');
+        }
+
+        $this->scheduleBulkDelete([[
+            'url' => $media->secure_url,
+            'media_id' => $media->id,
+            'public_id' => $media->public_id,
+            'resource_type' => $media->resource_type ?: 'image',
+        ]]);
+    }
+
+    /**
+     * Schedule best-effort cleanup of a single cloud asset to run in the background
+     * after the HTTP response is flushed to the client (zero user wait time).
+     */
+    public function scheduleDeleteByUrlOrMedia(
+        ?string $url = null,
+        ?int $mediaId = null,
+        ?string $publicId = null,
+        ?string $resourceType = null
+    ): void {
+        if (empty($url) && empty($mediaId) && empty($publicId)) {
+            return;
+        }
+
+        $this->scheduleBulkDelete([[
+            'url' => $url,
+            'media_id' => $mediaId,
+            'public_id' => $publicId,
+            'resource_type' => $resourceType,
+        ]]);
+    }
+
+    /**
+     * Schedule best-effort cleanup of multiple cloud assets to run in the background
+     * after the HTTP response is sent (works without a separate queue worker daemon).
+     *
+     * @param  array<int, array{url?: ?string, media_id?: ?int, public_id?: ?string, resource_type?: ?string}>  $items
+     */
+    public function scheduleBulkDelete(array $items): void
+    {
+        $normalized = [];
+        $seen = [];
+
+        foreach ($items as $item) {
+            $url = isset($item['url']) && is_string($item['url']) && trim($item['url']) !== ''
+                ? trim($item['url'])
+                : null;
+            $mediaId = isset($item['media_id']) && is_numeric($item['media_id']) && (int) $item['media_id'] > 0
+                ? (int) $item['media_id']
+                : null;
+            $publicId = isset($item['public_id']) && is_string($item['public_id']) && trim($item['public_id']) !== ''
+                ? trim($item['public_id'])
+                : null;
+            $resourceType = isset($item['resource_type']) && is_string($item['resource_type']) && trim($item['resource_type']) !== ''
+                ? trim($item['resource_type'])
+                : null;
+
+            if ($url === null && $mediaId === null && $publicId === null) {
+                continue;
+            }
+
+            $dedupeKey = ($mediaId ?? '').'|'.($publicId ?? '').'|'.($url ?? '');
+            if (isset($seen[$dedupeKey])) {
+                continue;
+            }
+            $seen[$dedupeKey] = true;
+
+            $normalized[] = [
+                'url' => $url,
+                'media_id' => $mediaId,
+                'public_id' => $publicId,
+                'resource_type' => $resourceType,
+            ];
+        }
+
+        if (empty($normalized)) {
+            return;
+        }
+
+        dispatch(static function () use ($normalized): void {
+            app(self::class)->deleteMany($normalized);
+        })->afterResponse();
+    }
+
+    /**
+     * Execute cleanup for a batch of media targets.
+     *
+     * @param  array<int, array{url?: ?string, media_id?: ?int, public_id?: ?string, resource_type?: ?string}>  $items
+     */
+    public function deleteMany(array $items): int
+    {
+        $deletedCount = 0;
+
+        foreach ($items as $item) {
+            if ($this->deleteByUrlOrMedia(
+                $item['url'] ?? null,
+                $item['media_id'] ?? null,
+                $item['public_id'] ?? null,
+                $item['resource_type'] ?? null
+            )) {
+                $deletedCount++;
+            }
+        }
+
+        return $deletedCount;
+    }
+
+    /**
+     * Check if a media URL or media_id is still referenced by any live database entity.
+     */
+    public function isAssetStillReferenced(?string $url, ?int $mediaId = null): bool
+    {
+        if ($mediaId && ProductImage::where('media_id', $mediaId)->exists()) {
+            return true;
+        }
+
+        if (! $url) {
+            return false;
+        }
+
+        if (ProductImage::where('image_url', $url)->exists()) {
+            return true;
+        }
+
+        if (User::where('avatar', $url)->exists()) {
+            return true;
+        }
+
+        if (Store::where('logo', $url)->orWhere('banner', $url)->exists()) {
+            return true;
+        }
+
+        if (Category::where('image', $url)->exists()) {
+            return true;
+        }
+
+        if (PlatformSetting::where('value', $url)->exists()) {
+            return true;
+        }
+
+        return false;
+    }
+
+    /**
      * Best-effort cleanup of an old/removed Cloudinary asset by URL, media_id, or public_id.
      * Safely ignores external (non-Cloudinary) URLs and never throws if remote cleanup fails.
      */
-    public function deleteByUrlOrMedia(?string $url = null, ?int $mediaId = null, ?string $publicId = null): bool
-    {
+    public function deleteByUrlOrMedia(
+        ?string $url = null,
+        ?int $mediaId = null,
+        ?string $publicId = null,
+        ?string $resourceType = null
+    ): bool {
         if (empty($url) && empty($mediaId) && empty($publicId)) {
             return false;
         }
 
         try {
+            $parsed = $url ? $this->extractCloudinaryAsset($url) : null;
+
             $media = null;
             if ($mediaId) {
                 $media = Media::find($mediaId);
@@ -170,17 +353,21 @@ class MediaService
             if (! $media && $publicId) {
                 $media = Media::where('public_id', $publicId)->first();
             }
+            if (! $media && $parsed) {
+                $media = Media::where('public_id', $parsed['public_id'])->first();
+            }
 
             $checkUrl = $media?->secure_url ?? $url;
-            if ($checkUrl && ProductImage::where('image_url', $checkUrl)->exists()) {
-                // Still referenced by another product image — keep the cloud asset intact
+            $checkMediaId = $media?->id ?? $mediaId;
+            if ($this->isAssetStillReferenced($checkUrl, $checkMediaId)) {
+                // Still referenced by a saved entity — keep the cloud asset intact
                 return false;
             }
 
             if ($media) {
                 $deleted = $this->cloudinaryService->delete(
                     $media->public_id,
-                    $media->resource_type ?: 'image'
+                    $media->resource_type ?: ($resourceType ?: 'image')
                 );
                 $media->delete();
 
@@ -188,10 +375,9 @@ class MediaService
             }
 
             if ($publicId) {
-                return $this->cloudinaryService->delete($publicId, 'image');
+                return $this->cloudinaryService->delete($publicId, $resourceType ?: 'image');
             }
 
-            $parsed = $this->extractCloudinaryAsset($url);
             if ($parsed) {
                 return $this->cloudinaryService->delete($parsed['public_id'], $parsed['resource_type']);
             }
@@ -211,7 +397,7 @@ class MediaService
      *
      * @return array{public_id: string, resource_type: string}|null
      */
-    protected function extractCloudinaryAsset(?string $url): ?array
+    public function extractCloudinaryAsset(?string $url): ?array
     {
         if (empty($url) || ! str_contains($url, 'res.cloudinary.com')) {
             return null;
@@ -222,16 +408,42 @@ class MediaService
             return null;
         }
 
-        // Matches: /{cloud_name}/{resource_type}/upload/(optional transforms/)(v12345/)?{public_id}.{ext}
-        if (! preg_match('#^/[^/]+/(image|video|raw)/upload/(?:.+/)?v\d+/(.+)\.[a-zA-Z0-9]+$#', $path, $matches)) {
-            if (! preg_match('#^/[^/]+/(image|video|raw)/upload/(.+)\.[a-zA-Z0-9]+$#', $path, $matches)) {
-                return null;
-            }
+        // Match /{cloud_name}/{resource_type}/upload/{rest}
+        if (! preg_match('#^/[^/]+/(image|video|raw)/upload/(.+)$#', $path, $matches)) {
+            return null;
         }
 
         $resourceType = $matches[1];
-        $extractedPublicId = trim(urldecode($matches[2]), '/');
+        $rest = trim($matches[2], '/');
 
+        $segments = explode('/', $rest);
+
+        // Strip optional signed delivery segment (s--xxxx--)
+        if (count($segments) > 1 && preg_match('/^s--[^\/]+--$/', $segments[0])) {
+            array_shift($segments);
+        }
+
+        // Strip any leading Cloudinary transformation segments (e.g. w_256,h_256,c_limit or f_auto)
+        while (count($segments) > 1 && (str_contains($segments[0], ',') || preg_match('/^[a-z]{1,3}_[^\/]+$/', $segments[0]))) {
+            array_shift($segments);
+        }
+
+        // Strip the single Cloudinary version segment immediately preceding the public_id (e.g. v1730000000)
+        if (count($segments) > 1 && preg_match('/^v\d+$/', $segments[0])) {
+            array_shift($segments);
+        }
+
+        $assetPath = trim(urldecode(implode('/', $segments)), '/');
+        if ($assetPath === '') {
+            return null;
+        }
+
+        // Cloudinary raw public_ids include their extension; image/video public_ids omit the file extension
+        $extractedPublicId = $resourceType === 'raw'
+            ? $assetPath
+            : preg_replace('/\.[a-zA-Z0-9]+$/', '', $assetPath);
+
+        $extractedPublicId = trim((string) $extractedPublicId, '/');
         if ($extractedPublicId === '') {
             return null;
         }

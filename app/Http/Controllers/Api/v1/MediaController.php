@@ -102,14 +102,77 @@ class MediaController extends Controller
     }
 
     /**
-     * Delete media asset from Cloudinary and database.
+     * Delete media asset from Cloudinary and database (runs cloud cleanup in the background).
      */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $media = Media::findOrFail($id);
 
-        $this->mediaService->deleteMedia($media, $request->user());
+        $this->mediaService->scheduleDeleteMedia($media, $request->user());
 
-        return $this->successResponse(null, 'Image deleted successfully.');
+        return $this->successResponse(null, 'Image deletion scheduled.');
+    }
+
+    /**
+     * Schedule background Cloudinary cleanup for abandoned/unsaved media uploads
+     * (e.g. when a seller cancels adding or editing a product after uploading photos).
+     */
+    public function cleanup(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'media_ids' => ['nullable', 'array', 'max:20'],
+            'media_ids.*' => ['integer', 'min:1'],
+            'urls' => ['nullable', 'array', 'max:20'],
+            'urls.*' => ['string', 'max:2048'],
+        ]);
+
+        $mediaIds = array_values(array_unique(array_map('intval', $validated['media_ids'] ?? [])));
+        $urls = array_values(array_unique(array_filter(array_map(
+            static fn ($url) => is_string($url) ? trim($url) : '',
+            $validated['urls'] ?? []
+        ))));
+
+        if (empty($mediaIds) && empty($urls)) {
+            return $this->successResponse(['scheduled' => 0], 'No media items to clean up.');
+        }
+
+        $user = $request->user();
+
+        $records = Media::query()
+            ->where(function ($q) use ($mediaIds, $urls) {
+                if (! empty($mediaIds)) {
+                    $q->whereIn('id', $mediaIds);
+                }
+                if (! empty($urls)) {
+                    if (! empty($mediaIds)) {
+                        $q->orWhereIn('secure_url', $urls);
+                    } else {
+                        $q->whereIn('secure_url', $urls);
+                    }
+                }
+            })
+            ->get();
+
+        $targets = [];
+        foreach ($records as $media) {
+            if (! $this->mediaService->canUserDeleteMedia($media, $user)) {
+                continue;
+            }
+
+            $targets[] = [
+                'media_id' => $media->id,
+                'url' => $media->secure_url,
+                'public_id' => $media->public_id,
+                'resource_type' => $media->resource_type ?: 'image',
+            ];
+        }
+
+        if (! empty($targets)) {
+            $this->mediaService->scheduleBulkDelete($targets);
+        }
+
+        return $this->successResponse([
+            'scheduled' => count($targets),
+        ], 'Background media cleanup scheduled.');
     }
 }

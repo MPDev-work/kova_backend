@@ -92,7 +92,7 @@ class AdminCategoryController extends Controller
         $category->update($validated);
 
         if (array_key_exists('image', $validated) && $oldImage && $oldImage !== $category->image) {
-            $this->mediaService->deleteByUrlOrMedia($oldImage);
+            $this->mediaService->scheduleDeleteByUrlOrMedia($oldImage);
         }
 
         return $this->successResponse($category, 'Category updated successfully.');
@@ -108,7 +108,7 @@ class AdminCategoryController extends Controller
         $category->delete();
 
         if ($oldImage) {
-            $this->mediaService->deleteByUrlOrMedia($oldImage);
+            $this->mediaService->scheduleDeleteByUrlOrMedia($oldImage);
         }
 
         return $this->successResponse(null, 'Category deleted.');

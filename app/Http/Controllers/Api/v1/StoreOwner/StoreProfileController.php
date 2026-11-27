@@ -113,12 +113,18 @@ class StoreProfileController extends Controller
 
         $store->save();
 
+        $oldAssetsToDelete = [];
+
         if ($request->hasFile('logo') && $oldLogo && $oldLogo !== $store->logo) {
-            $this->mediaService->deleteByUrlOrMedia($oldLogo);
+            $oldAssetsToDelete[] = ['url' => $oldLogo];
         }
 
         if ($request->hasFile('banner') && $oldBanner && $oldBanner !== $store->banner) {
-            $this->mediaService->deleteByUrlOrMedia($oldBanner);
+            $oldAssetsToDelete[] = ['url' => $oldBanner];
+        }
+
+        if (! empty($oldAssetsToDelete)) {
+            $this->mediaService->scheduleBulkDelete($oldAssetsToDelete);
         }
 
         return $this->successResponse([
