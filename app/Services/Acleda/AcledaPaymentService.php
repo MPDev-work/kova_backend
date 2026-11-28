@@ -10,6 +10,7 @@ use App\Models\OrderStatusHistory;
 use App\Models\PaymentTransaction;
 use App\Models\User;
 use App\Services\Bakong\BakongKhqrService;
+use App\Services\Bakong\BakongService;
 use App\Services\Bakong\BakongTransactionService;
 use App\Services\Bakong\BakongVerificationService;
 use App\Services\Commission\CommissionService;
@@ -25,6 +26,7 @@ use Illuminate\Validation\ValidationException;
 class AcledaPaymentService
 {
     public function __construct(
+        protected BakongService $bakongService,
         protected BakongKhqrService $bakongKhqrService,
         protected BakongVerificationService $bakongVerificationService,
         protected BakongTransactionService $bakongTransactionService,
@@ -130,6 +132,18 @@ class AcledaPaymentService
             ]);
         }
 
+        // Reuse an active pending ACLEDA transaction for the same Bakong KHQR so retries don't burn API quota
+        if ($bakongTx) {
+            $existingActive = AcledaTransaction::where('bakong_transaction_id', $bakongTx->id)
+                ->where('status', 'pending')
+                ->where('expires_at', '>', now())
+                ->latest('id')
+                ->first();
+            if ($existingActive) {
+                return $existingActive->load(['bakongTransaction', 'childOrder', 'parentOrder', 'store']);
+            }
+        }
+
         $transactionId = 'ACL-'.now()->format('YmdHis').'-'.strtoupper(Str::random(8));
         $expirationMinutes = max(5, (int) config('acleda.expiration_minutes', 15));
         $expiresAt = $bakongTx?->expires_at && $bakongTx->expires_at->isFuture()
@@ -191,25 +205,56 @@ class AcledaPaymentService
             $gatewayRequestSanitized = $gatewayResult['request'];
             $gatewayResponse = $gatewayResult['response'];
         } else {
-            // Configurable ACLEDA Mobile custom URL scheme deeplink (ready before official XPay credentials are added)
-            $deeplink = $this->buildFallbackAcledaDeeplink(
-                transactionId: $transactionId,
-                orderReference: $orderRef,
-                amount: $amount,
-                currency: $currency,
-                qrString: $qrString,
-                returnUrl: $returnDeeplink
-            );
-            $gatewayRequestSanitized = [
-                'mode' => 'scheme_fallback',
-                'transaction_id' => $transactionId,
-                'order_id' => $orderRef,
-                'amount' => $amount,
-                'currency' => $currency,
-                'return_url' => $returnUrl,
-                'return_deeplink' => $returnDeeplink,
-                'callback_url' => $callbackUrl,
-            ];
+            // Default KHQR flow: request an official Bakong Open API Universal Link (POST /v1/generate_deeplink_by_qr)
+            // from the dynamic KHQR string so mobile/tablet users jump straight into their banking app pre-filled.
+            $bakongDeeplink = null;
+            if (! empty($qrString)) {
+                $bakongToken = $this->bakongService->resolveEffectiveToken($bakongTx?->store?->bakongAccount);
+                $bakongDeeplink = $this->bakongService->generateDeeplinkByQr(
+                    $qrString,
+                    [
+                        'appIconUrl' => (string) config('acleda.app_icon_url'),
+                        'appName' => (string) config('acleda.app_name', 'Kova'),
+                        'appDeepLinkCallback' => $returnDeeplink,
+                    ],
+                    $bakongToken
+                );
+            }
+
+            if ($bakongDeeplink && ! empty($bakongDeeplink['shortLink'])) {
+                $gatewayMode = 'bakong_deeplink';
+                $deeplink = $bakongDeeplink['shortLink'];
+                $gatewayRequestSanitized = [
+                    'mode' => 'bakong_deeplink',
+                    'transaction_id' => $transactionId,
+                    'order_id' => $orderRef,
+                    'amount' => $amount,
+                    'currency' => $currency,
+                    'return_url' => $returnUrl,
+                    'return_deeplink' => $returnDeeplink,
+                ];
+                $gatewayResponse = $bakongDeeplink['raw'];
+            } else {
+                // Configurable ACLEDA Mobile custom URL scheme fallback when Bakong deeplink API is unavailable
+                $deeplink = $this->buildFallbackAcledaDeeplink(
+                    transactionId: $transactionId,
+                    orderReference: $orderRef,
+                    amount: $amount,
+                    currency: $currency,
+                    qrString: $qrString,
+                    returnUrl: $returnDeeplink
+                );
+                $gatewayRequestSanitized = [
+                    'mode' => 'scheme_fallback',
+                    'transaction_id' => $transactionId,
+                    'order_id' => $orderRef,
+                    'amount' => $amount,
+                    'currency' => $currency,
+                    'return_url' => $returnUrl,
+                    'return_deeplink' => $returnDeeplink,
+                    'callback_url' => $callbackUrl,
+                ];
+            }
         }
 
         return AcledaTransaction::create([

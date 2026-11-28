@@ -170,13 +170,74 @@ class AcledaPaymentTest extends TestCase
         $this->assertEquals(45.00, (float) $record->amount);
     }
 
-    public function test_create_acleda_payment_fallback_scheme_when_gateway_credentials_absent(): void
+    public function test_create_acleda_payment_uses_bakong_khqr_deeplink_by_default(): void
+    {
+        $fixture = $this->seedOrderFixture();
+
+        Config::set('acleda.api_base_url', '');
+        Config::set('acleda.merchant_id', '');
+
+        Http::fake([
+            '*/v1/generate_deeplink_by_qr*' => Http::response([
+                'responseCode' => 0,
+                'responseMessage' => 'Success',
+                'data' => [
+                    'shortLink' => 'https://bakong.page.link/kovaTestShortLink123',
+                ],
+            ], 200),
+            '*/v1/check_transaction_by_md5*' => Http::response([
+                'responseCode' => 0,
+                'responseMessage' => 'Success',
+                'data' => [
+                    'hash' => 'BAKONG_DEEPLINK_HASH_999',
+                    'fromAccountId' => 'customer@aclb',
+                    'toAccountId' => 'ppelectronics@aclb',
+                    'amount' => 45.00,
+                    'currency' => 'USD',
+                ],
+            ], 200),
+        ]);
+
+        Sanctum::actingAs($fixture['customer']);
+
+        $response = $this->postJson('/api/v1/payments/acleda/create', [
+            'order_id' => $fixture['parentOrder']->order_number,
+            'bill_number' => $fixture['bakongTx']->bill_number,
+            'amount' => 45.00,
+            'currency' => 'USD',
+        ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.gateway_mode', 'bakong_deeplink')
+            ->assertJsonPath('data.deeplink', 'https://bakong.page.link/kovaTestShortLink123')
+            ->assertJsonPath('data.qr_string', $fixture['bakongTx']->khqr_payload);
+
+        $txId = (string) $response->json('data.transaction_id');
+
+        // Polling status endpoint verifies via Bakong MD5 API and confirms order
+        $statusRes = $this->getJson("/api/v1/payments/acleda/status/{$txId}");
+        $statusRes->assertStatus(200)
+            ->assertJsonPath('data.status', 'successful');
+
+        $this->assertEquals('paid', $fixture['parentOrder']->fresh()->payment_status);
+        $this->assertEquals('successful', $fixture['bakongTx']->fresh()->payment_status);
+    }
+
+    public function test_create_acleda_payment_fallback_scheme_when_gateway_and_bakong_deeplink_unavailable(): void
     {
         $fixture = $this->seedOrderFixture();
 
         Config::set('acleda.api_base_url', '');
         Config::set('acleda.merchant_id', '');
         Config::set('acleda.deeplink_scheme', 'acledamobile://');
+
+        Http::fake([
+            '*/v1/generate_deeplink_by_qr*' => Http::response([
+                'responseCode' => 1,
+                'responseMessage' => 'Temporarily unavailable',
+            ], 503),
+        ]);
 
         Sanctum::actingAs($fixture['customer']);
 

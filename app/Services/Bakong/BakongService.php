@@ -212,4 +212,82 @@ class BakongService
 
         return $lastResult;
     }
+
+    /**
+     * Generate an official Bakong Universal Link / Dynamic Short Link from a dynamic KHQR payload
+     * via NBC Bakong Open API (POST /v1/generate_deeplink_by_qr).
+     *
+     * @param  array{appIconUrl?: string, appName?: string, appDeepLinkCallback?: string}  $sourceInfo
+     * @return array{shortLink: string, raw: array<string, mixed>}|null
+     */
+    public function generateDeeplinkByQr(string $qr, array $sourceInfo = [], ?string $token = null): ?array
+    {
+        $trimmedQr = trim($qr);
+        if ($trimmedQr === '') {
+            return null;
+        }
+
+        $effectiveToken = $token ?: $this->getPlatformToken();
+        $payload = [
+            'qr' => $trimmedQr,
+            'sourceInfo' => array_filter([
+                'appIconUrl' => $sourceInfo['appIconUrl'] ?? config('acleda.app_icon_url'),
+                'appName' => $sourceInfo['appName'] ?? config('acleda.app_name', 'Kova'),
+                'appDeepLinkCallback' => $sourceInfo['appDeepLinkCallback'] ?? config('acleda.return_url'),
+            ], fn ($v) => is_string($v) && trim($v) !== ''),
+        ];
+
+        foreach ($this->getCandidateApiUrls() as $baseUrl) {
+            $url = $baseUrl.'/v1/generate_deeplink_by_qr';
+
+            try {
+                $client = Http::timeout((int) config('bakong.timeout', 20))
+                    ->acceptJson()
+                    ->withHeaders([
+                        'User-Agent' => 'KovaMarketplace/1.0',
+                    ]);
+
+                if (! empty($effectiveToken)) {
+                    $client = $client->withToken($effectiveToken);
+                }
+
+                $response = $client->post($url, $payload);
+                $json = $response->json();
+
+                $isUnauthorized = $response->status() === 401
+                    || (is_array($json) && ($json['responseCode'] ?? null) === 1 && ($json['errorCode'] ?? null) === 6);
+
+                if ($isUnauthorized) {
+                    continue;
+                }
+
+                if (
+                    is_array($json)
+                    && isset($json['responseCode'])
+                    && (int) $json['responseCode'] === 0
+                    && ! empty($json['data']['shortLink'])
+                ) {
+                    return [
+                        'shortLink' => (string) $json['data']['shortLink'],
+                        'raw' => $json,
+                    ];
+                }
+
+                Log::info('Bakong generate_deeplink_by_qr returned non-success response', [
+                    'url' => $url,
+                    'status' => $response->status(),
+                    'responseCode' => is_array($json) ? ($json['responseCode'] ?? null) : null,
+                    'responseMessage' => is_array($json) ? ($json['responseMessage'] ?? null) : null,
+                ]);
+
+                return null;
+            } catch (\Throwable $e) {
+                Log::warning('Bakong generate_deeplink_by_qr request error: '.$e->getMessage(), [
+                    'url' => $url,
+                ]);
+            }
+        }
+
+        return null;
+    }
 }
