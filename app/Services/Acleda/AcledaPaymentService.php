@@ -209,12 +209,18 @@ class AcledaPaymentService
             // from the dynamic KHQR string so mobile/tablet users jump straight into their banking app pre-filled.
             $bakongDeeplink = null;
             if (! empty($qrString)) {
-                $bakongToken = $this->bakongService->resolveEffectiveToken($bakongTx?->store?->bakongAccount);
+                $store = $bakongTx?->store ?? $childOrder?->store;
+                $storeLogo = is_string($store?->logo) && str_starts_with(trim($store->logo), 'https://')
+                    ? trim($store->logo)
+                    : (string) config('acleda.app_icon_url');
+                $appName = trim((string) ($store?->name ?: config('acleda.app_name', 'Kova')));
+
+                $bakongToken = $this->bakongService->resolveEffectiveToken($store?->bakongAccount);
                 $bakongDeeplink = $this->bakongService->generateDeeplinkByQr(
                     $qrString,
                     [
-                        'appIconUrl' => (string) config('acleda.app_icon_url'),
-                        'appName' => (string) config('acleda.app_name', 'Kova'),
+                        'appIconUrl' => $storeLogo,
+                        'appName' => $appName,
                         'appDeepLinkCallback' => $returnDeeplink,
                     ],
                     $bakongToken
