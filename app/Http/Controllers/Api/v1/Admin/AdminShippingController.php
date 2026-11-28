@@ -50,12 +50,13 @@ class AdminShippingController extends Controller
             $search = trim((string) $request->input('search'));
             $cleanSearch = ltrim($search, '#');
             if ($search !== '') {
-                $shipmentsQuery->where(function ($q) use ($search, $cleanSearch) {
-                    $q->where('order_number', 'like', "%{$cleanSearch}%")
+                $orderPattern = stripos($cleanSearch, 'ORD-') === 0 ? "{$cleanSearch}%" : "%{$cleanSearch}%";
+                $shipmentsQuery->where(function ($q) use ($search, $cleanSearch, $orderPattern) {
+                    $q->where('order_number', 'like', $orderPattern)
                         ->orWhere('tracking_number', 'like', "%{$cleanSearch}%")
                         ->orWhere('customer_name', 'like', "%{$search}%")
                         ->orWhere('shipping_carrier', 'like', "%{$search}%")
-                        ->orWhereHas('parent', fn ($pq) => $pq->where('order_number', 'like', "%{$cleanSearch}%"))
+                        ->orWhereHas('parent', fn ($pq) => $pq->where('order_number', 'like', $orderPattern))
                         ->orWhereHas('store', fn ($sq) => $sq->where('name', 'like', "%{$search}%"));
                 });
             }

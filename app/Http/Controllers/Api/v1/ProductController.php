@@ -139,9 +139,14 @@ class ProductController extends Controller
      */
     public function show(string $slugOrId): JsonResponse
     {
-        $product = Product::where(function ($q) use ($slugOrId) {
-            $q->where('slug', $slugOrId)->orWhere('id', $slugOrId);
-        })
+        $query = Product::query();
+        if (ctype_digit($slugOrId)) {
+            $query->where('id', (int) $slugOrId);
+        } else {
+            $query->where('slug', $slugOrId);
+        }
+
+        $product = $query
             ->where('status', 'published')
             ->whereHas('store', fn ($q) => $q->where('status', 'approved'))
             ->with([

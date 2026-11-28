@@ -640,7 +640,7 @@ class AuthController extends Controller
         $validated = $request->validate(['email' => ['required', 'email']]);
         $email = strtolower(trim((string) $validated['email']));
 
-        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        $user = User::where('email', $email)->first();
         if (! $user) {
             return $this->errorResponse(
                 'We could not find an account with that email address.',
@@ -715,7 +715,7 @@ class AuthController extends Controller
         ]);
 
         $email = strtolower(trim((string) $validated['email']));
-        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        $user = User::where('email', $email)->first();
         $validated['email'] = $user?->email ?? $email;
 
         $status = Password::reset(

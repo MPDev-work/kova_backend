@@ -73,9 +73,9 @@ class ShippingService
 
         $baseCost = (float) $method->base_cost;
 
-        // Check region-specific rate override (case-insensitive province match)
+        // Check region-specific rate override (case-insensitive under utf8mb4_unicode_ci)
         $regionRate = ShippingRate::where('shipping_method_id', $method->id)
-            ->whereRaw('LOWER(province) = ?', [strtolower(trim($province))])
+            ->where('province', trim($province))
             ->where('is_active', true)
             ->first();
 

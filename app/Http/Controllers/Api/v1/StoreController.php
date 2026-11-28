@@ -58,9 +58,11 @@ class StoreController extends Controller
     public function show(Request $request, string $slugOrId): JsonResponse
     {
         $store = Store::where('status', 'approved')
-            ->where(function ($query) use ($slugOrId) {
-                $query->where('slug', $slugOrId)->orWhere('id', $slugOrId);
-            })
+            ->when(
+                ctype_digit($slugOrId),
+                fn ($query) => $query->where('id', (int) $slugOrId),
+                fn ($query) => $query->where('slug', $slugOrId)
+            )
             ->withCount(['products', 'reviews', 'followers'])
             ->with(['shippingMethods' => fn ($q) => $q->where('is_active', true)])
             ->firstOrFail();
@@ -80,9 +82,11 @@ class StoreController extends Controller
     public function products(string $slugOrId, Request $request): JsonResponse
     {
         $store = Store::where('status', 'approved')
-            ->where(function ($query) use ($slugOrId) {
-                $query->where('slug', $slugOrId)->orWhere('id', $slugOrId);
-            })
+            ->when(
+                ctype_digit($slugOrId),
+                fn ($query) => $query->where('id', (int) $slugOrId),
+                fn ($query) => $query->where('slug', $slugOrId)
+            )
             ->firstOrFail();
 
         $query = $store->products()

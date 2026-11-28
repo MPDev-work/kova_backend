@@ -351,7 +351,7 @@ class UserController extends Controller
                 ], 422);
             }
             $exists = User::withTrashed()
-                ->whereRaw('LOWER(email) = ?', [$newEmail])
+                ->where('email', $newEmail)
                 ->where('id', '!=', $user->id)
                 ->exists();
             if ($exists) {
@@ -475,7 +475,7 @@ class UserController extends Controller
         if ($channel === 'email') {
             $newEmail = strtolower(trim($record->target));
             $exists = User::withTrashed()
-                ->whereRaw('LOWER(email) = ?', [$newEmail])
+                ->where('email', $newEmail)
                 ->where('id', '!=', $user->id)
                 ->exists();
             if ($exists) {

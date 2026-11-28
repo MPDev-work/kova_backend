@@ -124,7 +124,7 @@ class OrderService
         $promotion = null;
         if (! empty($couponCode)) {
             $normalizedCode = strtoupper(trim($couponCode));
-            $promotion = Promotion::whereRaw('UPPER(code) = ?', [$normalizedCode])->first();
+            $promotion = Promotion::where('code', $normalizedCode)->first();
             if (! $promotion || ! $promotion->isValid()) {
                 throw ValidationException::withMessages([
                     'coupon' => ['Coupon code is invalid or has expired.'],
@@ -456,7 +456,7 @@ class OrderService
         $promotion = null;
         if (! empty($couponCode)) {
             $normalizedCode = strtoupper(trim($couponCode));
-            $promotion = Promotion::whereRaw('UPPER(code) = ?', [$normalizedCode])->first();
+            $promotion = Promotion::where('code', $normalizedCode)->first();
             if (! $promotion || ! $promotion->isValid()) {
                 throw ValidationException::withMessages([
                     'coupon' => ['Coupon code is invalid or has expired.'],

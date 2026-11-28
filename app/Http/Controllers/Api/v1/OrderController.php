@@ -43,9 +43,11 @@ class OrderController extends Controller
         $normalized = ltrim(trim($orderNumberOrId), '#');
 
         $order = Order::where('user_id', $user->id)
-            ->where(function ($q) use ($normalized) {
-                $q->where('order_number', $normalized)->orWhere('id', $normalized);
-            })
+            ->when(
+                ctype_digit($normalized),
+                fn ($q) => $q->where('id', (int) $normalized),
+                fn ($q) => $q->where('order_number', $normalized)
+            )
             ->with([
                 'children.store',
                 'children.items.product.primaryImage',
@@ -97,11 +99,15 @@ class OrderController extends Controller
     {
         $user = $request->user();
 
+        $normalized = ltrim(trim($orderNumberOrId), '#');
+
         $order = Order::where('user_id', $user->id)
             ->parents()
-            ->where(function ($q) use ($orderNumberOrId) {
-                $q->where('order_number', $orderNumberOrId)->orWhere('id', $orderNumberOrId);
-            })
+            ->when(
+                ctype_digit($normalized),
+                fn ($q) => $q->where('id', (int) $normalized),
+                fn ($q) => $q->where('order_number', $normalized)
+            )
             ->with(['children.store.bakongAccount', 'children.items.product.primaryImage', 'children.bakongTransaction'])
             ->firstOrFail();
 

@@ -43,7 +43,7 @@ class PromotionController extends Controller
 
         $code = strtoupper(trim($request->input('code')));
         $promotion = Promotion::with('store:id,name,slug,logo,is_verified')
-            ->whereRaw('UPPER(code) = ?', [$code])
+            ->where('code', $code)
             ->first();
 
         if (! $promotion || ! $promotion->isValid()) {

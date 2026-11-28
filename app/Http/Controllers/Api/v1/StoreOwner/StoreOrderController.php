@@ -38,9 +38,10 @@ class StoreOrderController extends Controller
         if ($request->filled('search')) {
             $search = trim((string) $request->input('search'));
             $orderSearch = ltrim($search, '#');
-            $query->where(function ($q) use ($search, $orderSearch) {
-                $q->where('order_number', 'like', "%{$orderSearch}%")
-                    ->orWhereHas('parent', fn ($pq) => $pq->where('order_number', 'like', "%{$orderSearch}%"))
+            $orderPattern = stripos($orderSearch, 'ORD-') === 0 ? "{$orderSearch}%" : "%{$orderSearch}%";
+            $query->where(function ($q) use ($search, $orderPattern) {
+                $q->where('order_number', 'like', $orderPattern)
+                    ->orWhereHas('parent', fn ($pq) => $pq->where('order_number', 'like', $orderPattern))
                     ->orWhere('customer_name', 'like', "%{$search}%");
             });
         }

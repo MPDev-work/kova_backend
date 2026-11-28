@@ -58,12 +58,14 @@ class StoreTicketController extends Controller
             $search = trim((string) $request->input('search'));
             $cleanSearch = ltrim($search, '#');
             if ($search !== '') {
-                $query->where(function ($q) use ($search, $cleanSearch) {
-                    $q->where('ticket_number', 'like', "%{$cleanSearch}%")
+                $ticketPattern = stripos($cleanSearch, 'TCK-') === 0 ? "{$cleanSearch}%" : "%{$cleanSearch}%";
+                $orderPattern = stripos($cleanSearch, 'ORD-') === 0 ? "{$cleanSearch}%" : "%{$cleanSearch}%";
+                $query->where(function ($q) use ($search, $ticketPattern, $orderPattern) {
+                    $q->where('ticket_number', 'like', $ticketPattern)
                         ->orWhere('subject', 'like', "%{$search}%")
                         ->orWhere('message', 'like', "%{$search}%")
                         ->orWhereHas('user', fn ($uq) => $uq->where('name', 'like', "%{$search}%")->orWhere('email', 'like', "%{$search}%"))
-                        ->orWhereHas('order', fn ($oq) => $oq->where('order_number', 'like', "%{$cleanSearch}%"));
+                        ->orWhereHas('order', fn ($oq) => $oq->where('order_number', 'like', $orderPattern));
                 });
             }
         }

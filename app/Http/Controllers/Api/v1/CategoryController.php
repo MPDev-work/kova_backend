@@ -29,9 +29,11 @@ class CategoryController extends Controller
     public function show(string $slugOrId): JsonResponse
     {
         $category = Category::active()
-            ->where(function ($q) use ($slugOrId) {
-                $q->where('slug', $slugOrId)->orWhere('id', $slugOrId);
-            })
+            ->when(
+                ctype_digit($slugOrId),
+                fn ($q) => $q->where('id', (int) $slugOrId),
+                fn ($q) => $q->where('slug', $slugOrId)
+            )
             ->with(['children' => fn ($q) => $q->active(), 'parent'])
             ->withCount('products')
             ->firstOrFail();
