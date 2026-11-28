@@ -12,6 +12,12 @@ return [
 
     'enabled' => filter_var(env('ACLEDA_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
 
+    // Deeplink mode:
+    // - 'acleda' (default): Uses official ACLEDA XPay / Toanchet Pay API when credentials are set,
+    //   otherwise uses the configured ACLEDA custom URL scheme (never redirects to Bakong app).
+    // - 'bakong': Uses NBC Bakong Open API (/v1/generate_deeplink_by_qr) which opens the Bakong app.
+    'deeplink_mode' => strtolower(trim((string) env('ACLEDA_DEEPLINK_MODE', 'acleda'))),
+
     'environment' => env('ACLEDA_ENVIRONMENT', 'sandbox'), // sandbox | production
 
     // Official ACLEDA XPay / Payment Gateway API base URL & endpoints

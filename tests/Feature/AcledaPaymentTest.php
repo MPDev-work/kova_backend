@@ -170,10 +170,11 @@ class AcledaPaymentTest extends TestCase
         $this->assertEquals(45.00, (float) $record->amount);
     }
 
-    public function test_create_acleda_payment_uses_bakong_khqr_deeplink_by_default(): void
+    public function test_create_acleda_payment_uses_bakong_khqr_deeplink_when_mode_is_bakong(): void
     {
         $fixture = $this->seedOrderFixture();
 
+        Config::set('acleda.deeplink_mode', 'bakong');
         Config::set('acleda.api_base_url', '');
         Config::set('acleda.merchant_id', '');
 
@@ -224,20 +225,14 @@ class AcledaPaymentTest extends TestCase
         $this->assertEquals('successful', $fixture['bakongTx']->fresh()->payment_status);
     }
 
-    public function test_create_acleda_payment_fallback_scheme_when_gateway_and_bakong_deeplink_unavailable(): void
+    public function test_create_acleda_payment_uses_acleda_scheme_by_default_without_xpay_credentials(): void
     {
         $fixture = $this->seedOrderFixture();
 
+        Config::set('acleda.deeplink_mode', 'acleda');
         Config::set('acleda.api_base_url', '');
         Config::set('acleda.merchant_id', '');
         Config::set('acleda.deeplink_scheme', 'acledamobile://');
-
-        Http::fake([
-            '*/v1/generate_deeplink_by_qr*' => Http::response([
-                'responseCode' => 1,
-                'responseMessage' => 'Temporarily unavailable',
-            ], 503),
-        ]);
 
         Sanctum::actingAs($fixture['customer']);
 

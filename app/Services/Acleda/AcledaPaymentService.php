@@ -187,7 +187,9 @@ class AcledaPaymentService
         $gatewayRequestSanitized = null;
         $gatewayResponse = null;
 
-        if ($this->hasGatewayCredentials()) {
+        $deeplinkMode = strtolower(trim((string) config('acleda.deeplink_mode', 'acleda')));
+
+        if ($this->hasGatewayCredentials() && $deeplinkMode !== 'bakong') {
             $gatewayResult = $this->requestAcledaGatewayCreate(
                 transactionId: $transactionId,
                 orderReference: $orderRef,
@@ -204,9 +206,8 @@ class AcledaPaymentService
             $qrString = $gatewayResult['qr_string'] ?: $fallbackQrString;
             $gatewayRequestSanitized = $gatewayResult['request'];
             $gatewayResponse = $gatewayResult['response'];
-        } else {
-            // Default KHQR flow: request an official Bakong Open API Universal Link (POST /v1/generate_deeplink_by_qr)
-            // from the dynamic KHQR string so mobile/tablet users jump straight into their banking app pre-filled.
+        } elseif ($deeplinkMode === 'bakong') {
+            // Explicit Bakong app mode: request NBC Bakong Open API Universal Link (POST /v1/generate_deeplink_by_qr)
             $bakongDeeplink = null;
             if (! empty($qrString)) {
                 $store = $bakongTx?->store ?? $childOrder?->store;
@@ -241,7 +242,6 @@ class AcledaPaymentService
                 ];
                 $gatewayResponse = $bakongDeeplink['raw'];
             } else {
-                // Configurable ACLEDA Mobile custom URL scheme fallback when Bakong deeplink API is unavailable
                 $deeplink = $this->buildFallbackAcledaDeeplink(
                     transactionId: $transactionId,
                     orderReference: $orderRef,
@@ -261,6 +261,27 @@ class AcledaPaymentService
                     'callback_url' => $callbackUrl,
                 ];
             }
+        } else {
+            // ACLEDA mode without XPay credentials: use configurable ACLEDA Mobile URL scheme
+            // (never silently redirect an ACLEDA button to the Bakong app).
+            $deeplink = $this->buildFallbackAcledaDeeplink(
+                transactionId: $transactionId,
+                orderReference: $orderRef,
+                amount: $amount,
+                currency: $currency,
+                qrString: $qrString,
+                returnUrl: $returnDeeplink
+            );
+            $gatewayRequestSanitized = [
+                'mode' => 'scheme_fallback',
+                'transaction_id' => $transactionId,
+                'order_id' => $orderRef,
+                'amount' => $amount,
+                'currency' => $currency,
+                'return_url' => $returnUrl,
+                'return_deeplink' => $returnDeeplink,
+                'callback_url' => $callbackUrl,
+            ];
         }
 
         return AcledaTransaction::create([
