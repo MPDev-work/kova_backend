@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\v1\AcledaPaymentController;
 use App\Http\Controllers\Api\v1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\v1\Admin\AdminBakongController;
 use App\Http\Controllers\Api\v1\Admin\AdminCategoryController;
@@ -131,6 +132,12 @@ Route::prefix('v1')->group(function () {
         Route::post('webhook', [BakongPaymentController::class, 'webhook']);
     });
 
+    // ACLEDA Bank Public Webhook & Status Verification
+    Route::prefix('payments/acleda')->middleware('throttle:60,1')->group(function () {
+        Route::get('status/{transaction_id}', [AcledaPaymentController::class, 'status']);
+        Route::post('webhook', [AcledaPaymentController::class, 'webhook']);
+    });
+
     // ==========================================
     // Authenticated User Endpoints
     // ==========================================
@@ -167,6 +174,11 @@ Route::prefix('v1')->group(function () {
         Route::prefix('checkout')->group(function () {
             Route::post('/', [CheckoutController::class, 'checkout']);
             Route::post('sessions/{token}/cancel', [CheckoutController::class, 'cancelSession']);
+        });
+
+        // ACLEDA Bank Payment Creation (authenticated customer)
+        Route::prefix('payments/acleda')->middleware('throttle:30,1')->group(function () {
+            Route::post('create', [AcledaPaymentController::class, 'create']);
         });
 
         // Customer Orders
@@ -387,5 +399,16 @@ Route::prefix('v1')->group(function () {
                     Route::get('/', [AdminAuditLogController::class, 'index']);
                 });
             });
+    });
+});
+
+// Unversioned ACLEDA payment aliases (/api/payments/acleda/*) for gateway webhook & direct API compatibility
+Route::prefix('payments/acleda')->group(function () {
+    Route::middleware(['auth:sanctum', 'active.user', 'throttle:30,1'])
+        ->post('create', [AcledaPaymentController::class, 'create']);
+
+    Route::middleware('throttle:60,1')->group(function () {
+        Route::get('status/{transaction_id}', [AcledaPaymentController::class, 'status']);
+        Route::post('webhook', [AcledaPaymentController::class, 'webhook']);
     });
 });
