@@ -29,6 +29,7 @@ class AdminPlatformSettingController extends Controller
     public function index(Request $request): JsonResponse
     {
         $this->ensureBakongSettingsExist();
+        $this->ensureTelegramSettingsExist();
 
         $settings = PlatformSetting::whereNotIn('key', self::ENV_MANAGED_KEYS)
             ->orderBy('group')
@@ -64,6 +65,7 @@ class AdminPlatformSettingController extends Controller
         ]);
 
         $this->ensureBakongSettingsExist();
+        $this->ensureTelegramSettingsExist();
 
         $updated = [];
         foreach ($request->input('settings') as $item) {
@@ -142,5 +144,60 @@ class AdminPlatformSettingController extends Controller
                 'description' => 'Centralized NBC Bakong Open API JWT token (encrypted at rest) used to generate and verify KHQR payments for all stores.',
             ]
         );
+    }
+
+    protected function ensureTelegramSettingsExist(): void
+    {
+        $defaults = [
+            [
+                'key' => 'telegram_bot_token',
+                'value' => '',
+                'type' => 'string',
+                'description' => 'Telegram Bot API Token from @BotFather',
+            ],
+            [
+                'key' => 'telegram_bot_username',
+                'value' => '',
+                'type' => 'string',
+                'description' => 'Telegram Bot Username (without @)',
+            ],
+            [
+                'key' => 'telegram_webhook_url',
+                'value' => '',
+                'type' => 'string',
+                'description' => 'Public HTTPS Webhook URL (e.g. https://api.kovashops.store/api/v1/telegram/webhook)',
+            ],
+            [
+                'key' => 'telegram_webhook_secret',
+                'value' => '',
+                'type' => 'string',
+                'description' => 'Optional Webhook Secret Token (X-Telegram-Bot-Api-Secret-Token)',
+            ],
+            [
+                'key' => 'telegram_admin_chat_id',
+                'value' => '',
+                'type' => 'string',
+                'description' => 'Fallback Telegram Admin Chat ID for platform notifications',
+            ],
+            [
+                'key' => 'telegram_notifications_enabled',
+                'value' => 'false',
+                'type' => 'boolean',
+                'description' => 'Master switch to enable or disable all Telegram notifications',
+            ],
+        ];
+
+        foreach ($defaults as $item) {
+            PlatformSetting::firstOrCreate(
+                ['key' => $item['key']],
+                [
+                    'value' => $item['value'],
+                    'group' => 'notification',
+                    'type' => $item['type'],
+                    'is_public' => false,
+                    'description' => $item['description'],
+                ]
+            );
+        }
     }
 }

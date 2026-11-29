@@ -163,4 +163,30 @@ class User extends Authenticatable
     {
         return $this->hasMany(SupportTicket::class);
     }
+
+    public function telegramConnection(): HasOne
+    {
+        return $this->hasOne(TelegramConnection::class);
+    }
+
+    public function storeMemberships(): HasMany
+    {
+        return $this->hasMany(StoreMember::class);
+    }
+
+    /**
+     * Whether this account is eligible to connect to the Kova Seller/Admin Telegram Bot.
+     */
+    public function canUseTelegramBot(): bool
+    {
+        if ($this->isAdmin() || $this->isStoreOwner()) {
+            return true;
+        }
+
+        if ($this->store()->where('status', 'approved')->exists()) {
+            return true;
+        }
+
+        return $this->storeMemberships()->where('is_active', true)->exists();
+    }
 }

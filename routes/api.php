@@ -40,6 +40,8 @@ use App\Http\Controllers\Api\v1\StoreOwner\StoreProfileController;
 use App\Http\Controllers\Api\v1\StoreOwner\StorePromotionController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreReviewController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreTicketController;
+use App\Http\Controllers\Api\v1\TelegramBotController;
+use App\Http\Controllers\Api\v1\TelegramWebhookController;
 use App\Http\Controllers\Api\v1\UserController;
 use App\Http\Controllers\Api\v1\WishlistController;
 use Illuminate\Support\Facades\Route;
@@ -130,6 +132,10 @@ Route::prefix('v1')->group(function () {
         Route::get('{billNumber}/status', [BakongPaymentController::class, 'checkStatus']);
         Route::post('webhook', [BakongPaymentController::class, 'webhook']);
     });
+
+    // Telegram Bot Webhook (protected by X-Telegram-Bot-Api-Secret-Token)
+    Route::post('telegram/webhook', [TelegramWebhookController::class, 'handle'])
+        ->middleware('throttle:120,1');
 
     // ==========================================
     // Authenticated User Endpoints
@@ -364,6 +370,9 @@ Route::prefix('v1')->group(function () {
                     Route::get('/', [AdminPlatformSettingController::class, 'index']);
                     Route::put('/', [AdminPlatformSettingController::class, 'update']);
                 });
+
+                // Telegram Bot Webhook Sync
+                Route::post('telegram/sync-webhook', [TelegramBotController::class, 'syncWebhook']);
 
                 // Disputes
                 Route::prefix('disputes')->group(function () {

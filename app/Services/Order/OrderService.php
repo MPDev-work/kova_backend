@@ -18,6 +18,7 @@ use App\Models\Store;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Bakong\BakongKhqrService;
+use App\Services\Notification\TelegramNotificationService;
 use App\Services\Shipping\ShippingService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -27,7 +28,8 @@ class OrderService
 {
     public function __construct(
         protected ShippingService $shippingService,
-        protected BakongKhqrService $khqrService
+        protected BakongKhqrService $khqrService,
+        protected TelegramNotificationService $telegramNotificationService
     ) {}
 
     /**
@@ -1125,5 +1127,17 @@ class OrderService
                 'sender_name' => $customerName,
             ]
         );
+
+        // Bakong KHQR orders trigger Telegram notifications once payment is verified via BakongTransactionService::markAsPaid().
+        // Non-KHQR orders (e.g. Cash on Delivery) notify the store immediately after checkout commits.
+        if ($childOrder->payment_method !== 'bakong_khqr') {
+            $childOrderId = $childOrder->id;
+            DB::afterCommit(function () use ($childOrderId): void {
+                $freshOrder = Order::with(['store.owner', 'parent', 'items'])->find($childOrderId);
+                if ($freshOrder) {
+                    $this->telegramNotificationService->notifyStoreNewOrder($freshOrder);
+                }
+            });
+        }
     }
 }

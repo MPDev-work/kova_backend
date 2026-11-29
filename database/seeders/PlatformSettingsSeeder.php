@@ -32,10 +32,13 @@ class PlatformSettingsSeeder extends Seeder
             ['key' => 'allow_store_registration', 'value' => 'true', 'group' => 'general', 'type' => 'boolean', 'is_public' => true, 'description' => 'Allow customers to apply to become store owners'],
             ['key' => 'auto_approve_stores', 'value' => 'false', 'group' => 'general', 'type' => 'boolean', 'is_public' => false, 'description' => 'Auto approve store applications without admin review'],
 
-            // Telegram Notifications
-            ['key' => 'telegram_bot_token', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Telegram Bot API Token'],
-            ['key' => 'telegram_admin_chat_id', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Telegram Admin Chat ID for platform notifications'],
-            ['key' => 'telegram_notifications_enabled', 'value' => 'false', 'group' => 'notification', 'type' => 'boolean', 'is_public' => false, 'description' => 'Enable Telegram notifications'],
+            // Telegram Notifications (100% dynamically managed from Admin Console)
+            ['key' => 'telegram_bot_token', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Telegram Bot API Token from @BotFather'],
+            ['key' => 'telegram_bot_username', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Telegram Bot Username (without @)'],
+            ['key' => 'telegram_webhook_url', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Public HTTPS Webhook URL (e.g. https://api.kovashops.store/api/v1/telegram/webhook)'],
+            ['key' => 'telegram_webhook_secret', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Optional Webhook Secret Token (X-Telegram-Bot-Api-Secret-Token)'],
+            ['key' => 'telegram_admin_chat_id', 'value' => '', 'group' => 'notification', 'type' => 'string', 'is_public' => false, 'description' => 'Fallback Telegram Admin Chat ID for platform notifications'],
+            ['key' => 'telegram_notifications_enabled', 'value' => 'false', 'group' => 'notification', 'type' => 'boolean', 'is_public' => false, 'description' => 'Master switch to enable or disable all Telegram notifications'],
         ];
 
         foreach ($settings as $setting) {
