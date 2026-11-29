@@ -2,7 +2,6 @@
 
 namespace App\Services\Notification;
 
-use App\Jobs\SendTelegramMessageJob;
 use App\Models\Order;
 use App\Models\PlatformSetting;
 use App\Models\StoreApplication;
@@ -63,7 +62,10 @@ class TelegramNotificationService
      */
     public function isNotificationsEnabled(): bool
     {
-        return (bool) PlatformSetting::get('telegram_notifications_enabled', false);
+        return filter_var(
+            PlatformSetting::get('telegram_notifications_enabled', false),
+            FILTER_VALIDATE_BOOLEAN
+        );
     }
 
     /**
@@ -167,7 +169,7 @@ class TelegramNotificationService
     }
 
     /**
-     * Queue a Telegram message for reliable background delivery.
+     * Deliver a Telegram notification immediately (no background queue worker required).
      *
      * @param  array<string, mixed>|null  $replyMarkup
      */
@@ -177,14 +179,7 @@ class TelegramNotificationService
         ?array $replyMarkup = null,
         ?string $botToken = null
     ): bool {
-        $token = $this->getBotToken($botToken);
-        if (empty($token) || empty($chatId)) {
-            return false;
-        }
-
-        SendTelegramMessageJob::dispatch($chatId, $message, $replyMarkup, $botToken);
-
-        return true;
+        return $this->sendMessage($chatId, $message, $botToken, $replyMarkup);
     }
 
     /**
