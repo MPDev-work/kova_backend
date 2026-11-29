@@ -503,10 +503,11 @@ class TelegramNotificationService
             ->map(fn ($id) => (string) $id)
             ->all();
 
-        // Backward-compatible fallback to static platform_settings admin chat ID
-        $enabled = (bool) PlatformSetting::get('telegram_notifications_enabled', false);
+        // Backward-compatible fallback to static platform_settings admin chat ID,
+        // ONLY when that chat_id is not already managed by an in-bot TelegramConnection
+        // (so logging in as a Seller or logging out on that same Telegram account strictly blocks Admin alerts).
         $fallbackAdminChatId = trim((string) PlatformSetting::get('telegram_admin_chat_id', ''));
-        if ($enabled && $fallbackAdminChatId !== '') {
+        if ($fallbackAdminChatId !== '' && ! TelegramConnection::where('chat_id', $fallbackAdminChatId)->exists()) {
             $chatIds[] = $fallbackAdminChatId;
         }
 
@@ -541,13 +542,14 @@ class TelegramNotificationService
                 ->all();
         }
 
-        // Backward-compatible fallback to legacy store_settings telegram_chat_id
+        // Backward-compatible fallback to legacy store_settings telegram_chat_id,
+        // ONLY when that chat_id is not already managed by an in-bot TelegramConnection.
         $legacyStoreChatId = trim((string) DB::table('store_settings')
             ->where('store_id', $storeId)
             ->where('key', 'telegram_chat_id')
             ->value('value'));
 
-        if ($legacyStoreChatId !== '') {
+        if ($legacyStoreChatId !== '' && ! TelegramConnection::where('chat_id', $legacyStoreChatId)->exists()) {
             $chatIds[] = $legacyStoreChatId;
         }
 

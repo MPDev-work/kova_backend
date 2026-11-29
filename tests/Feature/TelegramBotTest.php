@@ -287,4 +287,44 @@ class TelegramBotTest extends TestCase
             'is_active' => false,
         ]);
     }
+
+    public function test_seller_logged_in_on_same_chat_as_legacy_admin_chat_id_does_not_receive_store_requests(): void
+    {
+        Http::fake(['https://api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+
+        // Same Telegram chat_id is configured in legacy telegram_admin_chat_id
+        PlatformSetting::set('telegram_admin_chat_id', '1830208926', 'notification', 'string', false);
+
+        // User logs into the bot on 1830208926 as a Seller
+        $seller = User::factory()->create([
+            'name' => 'Apple',
+            'email' => 'apple@seller.com',
+            'password' => Hash::make('ApplePass123!'),
+        ]);
+        $seller->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
+        Store::create([
+            'user_id' => $seller->id,
+            'name' => 'Apple',
+            'slug' => 'apple-store',
+            'status' => 'approved',
+        ]);
+
+        $this->postWebhook(['callback_query' => ['id' => 'c1', 'data' => 'kova_login', 'message' => ['chat' => ['id' => 1830208926]]]])->assertOk();
+        $this->postWebhook(['message' => ['chat' => ['id' => 1830208926], 'message_id' => 1, 'text' => 'apple@seller.com']])->assertOk();
+        $this->postWebhook(['message' => ['chat' => ['id' => 1830208926], 'message_id' => 2, 'text' => 'ApplePass123!']])->assertOk();
+
+        // A customer submits a new store request -> Seller chat 1830208926 MUST NOT receive it
+        $applicant = User::factory()->create(['name' => 'Pisal Mony']);
+        $applicant->roles()->attach(Role::where('slug', 'customer')->first()->id);
+        Sanctum::actingAs($applicant);
+
+        $this->postJson('/api/v1/store-applications/apply', [
+            'store_name' => 'Weyoung',
+            'store_address' => 'Tonle Basak, Chamkar Mon, Phnom Penh',
+            'phone' => '0987654321',
+            'email' => 'weyoung@example.com',
+        ])->assertStatus(201);
+
+        Http::assertNotSent(fn ($req) => ($req['chat_id'] ?? '') === '1830208926' && str_contains($req['text'] ?? '', 'New Store Request Received'));
+    }
 }
