@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\v1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Mail\StoreApplicationRejectedMail;
 use App\Mail\StoreApprovedWelcomeMail;
 use App\Models\AuditLog;
 use App\Models\Role;
@@ -196,6 +197,24 @@ class AdminStoreApplicationController extends Controller
 
             AuditLog::log('store_application_rejected', StoreApplication::class, $application->id, null, null, ['reason' => $request->input('rejection_reason')], $admin->id);
         });
+
+        // Send rejection notification email to the applicant
+        $applicantUser = $application->user;
+        $reason = (string) $request->input('rejection_reason');
+        if ($applicantUser) {
+            try {
+                $mail = Mail::to($applicantUser->email);
+                if (! empty($application->email) && strtolower($application->email) !== strtolower($applicantUser->email)) {
+                    $mail->cc($application->email);
+                }
+                $mail->send(new StoreApplicationRejectedMail($applicantUser, $application, $reason));
+            } catch (\Throwable $e) {
+                Log::warning('Store application rejection email failed: '.$e->getMessage(), [
+                    'application_id' => $application->id,
+                    'user_id' => $applicantUser->id,
+                ]);
+            }
+        }
 
         return $this->successResponse($application->fresh(), 'Store application has been rejected.');
     }
