@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Mail\StoreApplicationRejectedMail;
 use App\Models\Role;
+use App\Models\Store;
 use App\Models\StoreApplication;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -15,7 +16,7 @@ class StoreApplicationRejectionTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_store_rejection_creates_notification_sends_email_and_allows_reapply(): void
+    public function test_store_rejection_deletes_records_sends_notification_and_email_and_allows_reapply(): void
     {
         Mail::fake();
 
@@ -44,7 +45,12 @@ class StoreApplicationRejectionTest extends TestCase
         Sanctum::actingAs($admin);
         $this->postJson("/api/v1/admin/store-applications/{$applicationId}/reject", [
             'rejection_reason' => 'Incomplete business details.',
-        ])->assertOk();
+        ])->assertOk()->assertJsonPath('data.deleted', true);
+
+        // No rejected store or application record remains in database
+        $this->assertDatabaseMissing('store_applications', ['id' => $applicationId]);
+        $this->assertDatabaseMissing('stores', ['user_id' => $customer->id]);
+        $this->assertEquals(0, Store::withTrashed()->where('user_id', $customer->id)->count());
 
         // In-app notification created
         $this->assertDatabaseHas('user_notifications', [
@@ -53,10 +59,11 @@ class StoreApplicationRejectionTest extends TestCase
             'action_url' => '/become-a-seller',
         ]);
 
-        // Rejection email sent with reason
+        // Rejection email sent with store name and reason
         Mail::assertSent(StoreApplicationRejectedMail::class, function (StoreApplicationRejectedMail $mail) use ($customer) {
             return $mail->hasTo($customer->email)
                 && $mail->hasCc('weyoung@example.com')
+                && $mail->storeName === 'Weyoung'
                 && $mail->rejectionReason === 'Incomplete business details.';
         });
 
@@ -69,6 +76,7 @@ class StoreApplicationRejectionTest extends TestCase
             'email' => 'weyoung@example.com',
         ])->assertStatus(201);
 
-        $this->assertEquals(2, StoreApplication::where('user_id', $customer->id)->count());
+        $this->assertEquals(1, StoreApplication::where('user_id', $customer->id)->count());
+        $this->assertEquals(1, Store::where('user_id', $customer->id)->count());
     }
 }

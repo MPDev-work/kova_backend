@@ -15,7 +15,8 @@ class AdminStoreController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Store::with(['owner:id,name,email,phone', 'bakongAccount']);
+        $query = Store::with(['owner:id,name,email,phone', 'bakongAccount'])
+            ->where('status', '!=', 'rejected');
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));

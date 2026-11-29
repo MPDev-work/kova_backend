@@ -24,7 +24,8 @@ class AdminStoreApplicationController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
-        $query = StoreApplication::with(['user', 'reviewer']);
+        $query = StoreApplication::with(['user', 'reviewer'])
+            ->where('status', '!=', 'rejected');
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
@@ -150,7 +151,8 @@ class AdminStoreApplicationController extends Controller
     }
 
     /**
-     * Reject store application.
+     * Reject store application: alert applicant via in-app notification & email,
+     * and remove the rejected application & pending store records so no rejected records remain.
      */
     public function reject(int $id, Request $request): JsonResponse
     {
@@ -158,64 +160,83 @@ class AdminStoreApplicationController extends Controller
             'rejection_reason' => ['required', 'string', 'max:1000'],
         ]);
 
-        $application = StoreApplication::findOrFail($id);
+        $application = StoreApplication::with('user')->findOrFail($id);
 
         if ($application->status === 'approved') {
             return $this->errorResponse('Cannot reject an already approved store application.', null, 422);
         }
 
         $admin = $request->user();
+        $applicantUser = $application->user;
+        $applicantUserId = (int) $application->user_id;
+        $applicationId = (int) $application->id;
+        $storeName = (string) $application->store_name;
+        $applicationEmail = (string) $application->email;
+        $reason = (string) $request->input('rejection_reason');
 
-        DB::transaction(function () use ($application, $request, $admin) {
-            $application->update([
-                'status' => 'rejected',
-                'rejection_reason' => $request->input('rejection_reason'),
-                'reviewed_by' => $admin->id,
-                'reviewed_at' => now(),
-            ]);
-
-            Store::where('user_id', $application->user_id)->update(['status' => 'rejected']);
-
+        DB::transaction(function () use ($application, $applicantUser, $applicantUserId, $applicationId, $storeName, $reason, $admin) {
             // Ensure rejected applicant remains a customer (not store_owner)
-            $storeOwnerRole = Role::where('slug', 'store_owner')->first();
-            if ($storeOwnerRole) {
-                $application->user->roles()->detach($storeOwnerRole->id);
-            }
-            $customerRole = Role::where('slug', 'customer')->first();
-            if ($customerRole) {
-                $application->user->roles()->syncWithoutDetaching([$customerRole->id]);
+            if ($applicantUser) {
+                $storeOwnerRole = Role::where('slug', 'store_owner')->first();
+                if ($storeOwnerRole) {
+                    $applicantUser->roles()->detach($storeOwnerRole->id);
+                }
+                $customerRole = Role::where('slug', 'customer')->first();
+                if ($customerRole) {
+                    $applicantUser->roles()->syncWithoutDetaching([$customerRole->id]);
+                }
             }
 
             UserNotification::create([
-                'user_id' => $application->user_id,
+                'user_id' => $applicantUserId,
                 'type' => 'store_rejected',
                 'title' => 'Store application update',
-                'body' => 'Your store application was not approved: '.$request->input('rejection_reason'),
+                'body' => "Your store application \"{$storeName}\" was not approved: {$reason}",
                 'action_url' => '/become-a-seller',
-                'data' => ['application_id' => $application->id],
+                'data' => [
+                    'store_name' => $storeName,
+                    'rejection_reason' => $reason,
+                ],
             ]);
 
-            AuditLog::log('store_application_rejected', StoreApplication::class, $application->id, null, null, ['reason' => $request->input('rejection_reason')], $admin->id);
+            AuditLog::log(
+                'store_application_rejected',
+                StoreApplication::class,
+                $applicationId,
+                null,
+                null,
+                ['store_name' => $storeName, 'reason' => $reason],
+                $admin->id
+            );
+
+            // Permanently remove any unapproved store record and the rejected application record
+            Store::withTrashed()
+                ->where('user_id', $applicantUserId)
+                ->where('status', '!=', 'approved')
+                ->forceDelete();
+
+            $application->delete();
         });
 
         // Send rejection notification email to the applicant
-        $applicantUser = $application->user;
-        $reason = (string) $request->input('rejection_reason');
         if ($applicantUser) {
             try {
                 $mail = Mail::to($applicantUser->email);
-                if (! empty($application->email) && strtolower($application->email) !== strtolower($applicantUser->email)) {
-                    $mail->cc($application->email);
+                if ($applicationEmail !== '' && strtolower($applicationEmail) !== strtolower($applicantUser->email)) {
+                    $mail->cc($applicationEmail);
                 }
-                $mail->send(new StoreApplicationRejectedMail($applicantUser, $application, $reason));
+                $mail->send(new StoreApplicationRejectedMail($applicantUser, $storeName, $reason));
             } catch (\Throwable $e) {
                 Log::warning('Store application rejection email failed: '.$e->getMessage(), [
-                    'application_id' => $application->id,
+                    'application_id' => $applicationId,
                     'user_id' => $applicantUser->id,
                 ]);
             }
         }
 
-        return $this->successResponse($application->fresh(), 'Store application has been rejected.');
+        return $this->successResponse([
+            'deleted' => true,
+            'store_name' => $storeName,
+        ], 'Store application rejected, records removed, and applicant notified.');
     }
 }

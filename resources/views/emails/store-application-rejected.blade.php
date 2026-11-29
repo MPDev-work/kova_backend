@@ -29,7 +29,7 @@
                                 Hi {{ $user->name }},
                             </h1>
                             <p style="margin:0 0 16px;font-size:14.5px;line-height:1.65;color:#555555;">
-                                Thank you for applying to open a store on Kova. After reviewing your application for <strong style="color:#000000;">{{ $application->store_name }}</strong>, we were unable to approve it at this time.
+                                Thank you for applying to open a store on Kova. After reviewing your application for <strong style="color:#000000;">{{ $storeName }}</strong>, we were unable to approve it at this time.
                             </p>
 
                             <!-- Rejection Reason Card -->

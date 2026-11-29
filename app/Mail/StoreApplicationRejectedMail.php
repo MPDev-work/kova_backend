@@ -2,7 +2,6 @@
 
 namespace App\Mail;
 
-use App\Models\StoreApplication;
 use App\Models\User;
 use Illuminate\Bus\Queueable;
 use Illuminate\Mail\Mailable;
@@ -18,7 +17,7 @@ class StoreApplicationRejectedMail extends Mailable
 
     public function __construct(
         public User $user,
-        public StoreApplication $application,
+        public string $storeName,
         public string $rejectionReason
     ) {
         $frontendUrl = rtrim((string) config('services.frontend.url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
@@ -28,7 +27,7 @@ class StoreApplicationRejectedMail extends Mailable
     public function envelope(): Envelope
     {
         return new Envelope(
-            subject: "Update on your Kova store application \"{$this->application->store_name}\"",
+            subject: "Update on your Kova store application \"{$this->storeName}\"",
         );
     }
 
