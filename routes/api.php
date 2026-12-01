@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\v1\ReportsController;
 use App\Http\Controllers\Api\v1\ReviewController;
 use App\Http\Controllers\Api\v1\SettingsController;
 use App\Http\Controllers\Api\v1\ShippingController;
+use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\Api\v1\StoreApplicationController;
 use App\Http\Controllers\Api\v1\StoreController;
 use App\Http\Controllers\Api\v1\StoreFollowController;
@@ -49,6 +50,7 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
 
     Route::get('settings', [SettingsController::class, 'index']);
+    Route::get('sitemap.xml', [SitemapController::class, 'index']);
 
     Route::prefix('auth')->group(function () {
         Route::get('google/redirect', [AuthController::class, 'googleRedirect']);
