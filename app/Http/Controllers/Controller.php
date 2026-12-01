@@ -6,9 +6,6 @@ use Illuminate\Http\JsonResponse;
 
 abstract class Controller
 {
-    /**
-     * Standard success JSON response.
-     */
     protected function successResponse(
         mixed $data = null,
         string $message = 'Success',
@@ -23,9 +20,6 @@ abstract class Controller
         return response()->json($response, $statusCode);
     }
 
-    /**
-     * Standard created JSON response.
-     */
     protected function createdResponse(
         mixed $data = null,
         string $message = 'Resource created successfully'
@@ -33,9 +27,6 @@ abstract class Controller
         return $this->successResponse($data, $message, 201);
     }
 
-    /**
-     * Standard error JSON response.
-     */
     protected function errorResponse(
         string $message = 'An error occurred',
         mixed $errors = null,

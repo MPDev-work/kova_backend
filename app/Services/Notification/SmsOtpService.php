@@ -7,11 +7,6 @@ use Illuminate\Support\Facades\Log;
 
 class SmsOtpService
 {
-    /**
-     * Send a 6-digit OTP SMS via the configured SMS provider (plasgate, twilio, or vonage).
-     *
-     * @return array{sent: bool, provider: string, error?: string}
-     */
     public function sendOtp(string $phoneE164, string $code): array
     {
         $driver = strtolower(trim((string) config('services.sms.driver', '')));
@@ -29,11 +24,6 @@ class SmsOtpService
         };
     }
 
-    /**
-     * PlasGate SMS Gateway (Cambodia: Smart, Cellcard, Metfone).
-     *
-     * @return array{sent: bool, provider: string, error?: string}
-     */
     protected function sendViaPlasGate(string $phoneE164, string $message): array
     {
         $privateKey = trim((string) config('services.sms.plasgate.private_key', ''));
@@ -91,11 +81,6 @@ class SmsOtpService
         }
     }
 
-    /**
-     * Twilio SMS Gateway (Global + Cambodia).
-     *
-     * @return array{sent: bool, provider: string, error?: string}
-     */
     protected function sendViaTwilio(string $phoneE164, string $message): array
     {
         $sid = trim((string) config('services.sms.twilio.sid', ''));
@@ -150,11 +135,6 @@ class SmsOtpService
         }
     }
 
-    /**
-     * Vonage (Nexmo) SMS Gateway.
-     *
-     * @return array{sent: bool, provider: string, error?: string}
-     */
     protected function sendViaVonage(string $phoneE164, string $message): array
     {
         $apiKey = trim((string) config('services.sms.vonage.api_key', ''));

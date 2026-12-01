@@ -23,9 +23,6 @@ class AdminPlatformSettingController extends Controller
         'bakong_api_url',
     ];
 
-    /**
-     * List all platform settings grouped (with secret tokens safely redacted).
-     */
     public function index(Request $request): JsonResponse
     {
         $this->ensureBakongSettingsExist();
@@ -53,9 +50,6 @@ class AdminPlatformSettingController extends Controller
         return $this->successResponse($formatted->groupBy('group'));
     }
 
-    /**
-     * Update platform settings in bulk or individually.
-     */
     public function update(Request $request): JsonResponse
     {
         $request->validate([
@@ -76,11 +70,9 @@ class AdminPlatformSettingController extends Controller
                 continue;
             }
 
-            // Handle encrypted centralized Bakong Open API JWT token
             if ($key === BakongService::PLATFORM_TOKEN_KEY) {
                 $trimmed = is_string($value) ? trim($value) : '';
                 if ($trimmed === '') {
-                    // Blank means keep currently saved encrypted token
                     continue;
                 }
 

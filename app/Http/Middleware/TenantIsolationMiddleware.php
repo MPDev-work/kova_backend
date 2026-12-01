@@ -8,9 +8,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class TenantIsolationMiddleware
 {
-    /**
-     * Handle an incoming request.
-     */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
@@ -22,7 +19,6 @@ class TenantIsolationMiddleware
             ], 401);
         }
 
-        // Admin can inspect all stores
         if ($user->isAdmin()) {
             return $next($request);
         }
@@ -35,10 +31,8 @@ class TenantIsolationMiddleware
             ], 403);
         }
 
-        // Attach authenticated tenant store to request
         $request->attributes->set('tenant_store', $store);
 
-        // If the request specifies a store_id parameter, verify it matches
         $requestedStoreId = $request->route('store') ?? $request->input('store_id');
         if ($requestedStoreId) {
             $id = is_object($requestedStoreId) ? $requestedStoreId->id : (int) $requestedStoreId;

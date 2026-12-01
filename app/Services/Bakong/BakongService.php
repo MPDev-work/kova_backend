@@ -40,9 +40,6 @@ class BakongService
         return $this->isTestEnvironment() ? self::SIT_API_URL : self::PRODUCTION_API_URL;
     }
 
-    /**
-     * Retrieve the decrypted centralized platform Bakong Open API JWT token managed by Root Admin.
-     */
     public function getPlatformToken(): ?string
     {
         $raw = PlatformSetting::where('key', self::PLATFORM_TOKEN_KEY)->value('value');
@@ -58,14 +55,10 @@ class BakongService
 
             return trim($decrypted) !== '' ? trim($decrypted) : null;
         } catch (\Throwable) {
-            // Fallback in case value was stored as raw JWT
             return str_contains($trimmed, '.') ? $trimmed : null;
         }
     }
 
-    /**
-     * Encrypt and store the centralized platform Bakong Open API JWT token.
-     */
     public function setPlatformToken(string $plainToken): PlatformSetting
     {
         $encrypted = Crypt::encryptString(trim($plainToken));
@@ -134,11 +127,6 @@ class BakongService
         return $this->extractJwtExpiry($this->getPlatformToken());
     }
 
-    /**
-     * Resolve the effective Bakong Open API token:
-     * 1. Centralized platform token configured by Root Admin (primary for all stores).
-     * 2. Legacy per-store token on BakongAccount (fallback only if platform token is not configured).
-     */
     public function resolveEffectiveToken(?BakongAccount $account = null): ?string
     {
         $platformToken = $this->getPlatformToken();
@@ -149,12 +137,6 @@ class BakongService
         return $account?->getDecryptedToken();
     }
 
-    /**
-     * Ordered list of candidate Bakong API base URLs (configured primary first,
-     * alternate official NBC Bakong environment second for resilient token verification).
-     *
-     * @return array<int, string>
-     */
     public function getCandidateApiUrls(): array
     {
         $primary = $this->getApiUrl();
@@ -165,9 +147,6 @@ class BakongService
         return array_values(array_unique([$primary, $alternate]));
     }
 
-    /**
-     * Check if a Bakong account exists and is valid.
-     */
     public function checkBakongAccount(string $accountId, ?string $token = null): array
     {
         $lastResult = ['responseCode' => -1, 'responseMessage' => 'Invalid response'];

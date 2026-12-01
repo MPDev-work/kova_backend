@@ -13,9 +13,6 @@ use Illuminate\Validation\ValidationException;
 
 class StoreInventoryController extends Controller
 {
-    /**
-     * Get inventory movements history for current store.
-     */
     public function movements(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -28,9 +25,6 @@ class StoreInventoryController extends Controller
         return $this->successResponse($movements);
     }
 
-    /**
-     * Adjust stock quantity for product or variant.
-     */
     public function adjustStock(Request $request): JsonResponse
     {
         $validated = $request->validate([

@@ -36,9 +36,6 @@ class AuthController extends Controller
         protected SmsOtpService $smsOtpService
     ) {}
 
-    /**
-     * Register a new customer or store applicant.
-     */
     public function register(RegisterRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -58,7 +55,6 @@ class AuthController extends Controller
                 'status' => 'active',
             ]);
 
-            // Applicants remain customers until Root Admin approves their store application
             $initialRoleSlug = $targetRole === 'store_owner' ? 'customer' : $targetRole;
             $role = Role::where('slug', $initialRoleSlug)->first();
             if ($role) {
@@ -123,9 +119,6 @@ class AuthController extends Controller
         ], 'Registration successful.');
     }
 
-    /**
-     * Step 1: Validate email/phone + password and dispatch a 6-digit login OTP.
-     */
     public function login(LoginRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -230,9 +223,6 @@ class AuthController extends Controller
             : 'Verification code sent to your phone number.');
     }
 
-    /**
-     * Step 2: Verify the 6-digit login OTP and issue Sanctum access token.
-     */
     public function verifyLoginOtp(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -318,9 +308,6 @@ class AuthController extends Controller
         );
     }
 
-    /**
-     * Finalize sign-in, reactivate eligible accounts, record audit logs, and issue Sanctum token.
-     */
     protected function completeLogin(User $user, string $deviceName = 'auth-token', ?string $verifiedVia = null): JsonResponse
     {
         $previousStatus = $user->status;
@@ -366,9 +353,6 @@ class AuthController extends Controller
         ], $loginMessage);
     }
 
-    /**
-     * Resend or switch channel for an active login OTP challenge.
-     */
     public function resendLoginOtp(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -438,9 +422,6 @@ class AuthController extends Controller
             : 'A new verification code has been sent to your phone.');
     }
 
-    /**
-     * Resolve normalized destination for a user's login verification channel.
-     */
     protected function resolveUserChannelTarget(User $user, string $channel): ?string
     {
         if ($channel === 'email') {
@@ -454,11 +435,6 @@ class AuthController extends Controller
         return $this->phoneNumberService->normalize($rawPhone);
     }
 
-    /**
-     * List available verification channels on the user account.
-     *
-     * @return array<int, string>
-     */
     protected function availableVerificationChannels(User $user): array
     {
         $channels = [];
@@ -472,11 +448,6 @@ class AuthController extends Controller
         return $channels;
     }
 
-    /**
-     * Deliver a 6-digit login verification code via email or SMS.
-     *
-     * @return array{sent: bool, error?: string}
-     */
     protected function deliverLoginOtp(User $user, string $channel, string $target, string $code): array
     {
         if ($channel === 'email') {
@@ -502,9 +473,6 @@ class AuthController extends Controller
         ];
     }
 
-    /**
-     * Mask email or phone target for safe display on the OTP screen.
-     */
     protected function maskTarget(string $channel, string $target): string
     {
         if ($channel === 'email' && str_contains($target, '@')) {
@@ -522,9 +490,6 @@ class AuthController extends Controller
         return substr($target, 0, 4).' •••• '.substr($target, -3);
     }
 
-    /**
-     * User logout.
-     */
     public function logout(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -538,9 +503,6 @@ class AuthController extends Controller
         return $this->successResponse(null, 'Logged out successfully.');
     }
 
-    /**
-     * Get authenticated user profile.
-     */
     public function user(Request $request): JsonResponse
     {
         $user = $request->user()->load(['roles', 'store.bakongAccount', 'storeApplication']);
@@ -552,9 +514,6 @@ class AuthController extends Controller
         ]);
     }
 
-    /**
-     * Initiate Google OAuth 2.0 redirect flow.
-     */
     public function googleRedirect(Request $request): JsonResponse|RedirectResponse
     {
         try {
@@ -576,9 +535,6 @@ class AuthController extends Controller
         return redirect()->away($url);
     }
 
-    /**
-     * Handle Google OAuth 2.0 callback and redirect to frontend with Sanctum token.
-     */
     public function googleCallback(Request $request): RedirectResponse
     {
         $frontendUrl = rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/');
@@ -605,9 +561,6 @@ class AuthController extends Controller
         }
     }
 
-    /**
-     * Handle Google OAuth authentication using verified Google access token via Socialite.
-     */
     public function googleAuth(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -632,9 +585,6 @@ class AuthController extends Controller
         ], 'Google authentication successful.');
     }
 
-    /**
-     * Forgot Password request.
-     */
     public function forgotPassword(Request $request): JsonResponse
     {
         $validated = $request->validate(['email' => ['required', 'email']]);
@@ -703,9 +653,6 @@ class AuthController extends Controller
         return $this->errorResponse($fallbackMsg, ['email' => [$fallbackMsg]], 422);
     }
 
-    /**
-     * Reset password using password reset token.
-     */
     public function resetPassword(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -756,9 +703,6 @@ class AuthController extends Controller
         return $this->errorResponse($fallbackMsg, ['email' => [$fallbackMsg]], 422);
     }
 
-    /**
-     * Verify authenticated user's email address via signed link.
-     */
     public function verifyEmail(int $id, string $hash, Request $request): JsonResponse
     {
         $user = $request->user();
@@ -776,9 +720,6 @@ class AuthController extends Controller
         return $this->successResponse(null, 'Email address verified successfully.');
     }
 
-    /**
-     * Resend email verification notification.
-     */
     public function resendVerification(Request $request): JsonResponse
     {
         $user = $request->user();

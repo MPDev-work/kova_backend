@@ -33,7 +33,6 @@ class CartAndMultiStoreCheckoutTest extends TestCase
     {
         $category = Category::create(['name' => 'Fashion', 'slug' => 'fashion']);
 
-        // Setup Store 1
         $owner1 = User::factory()->create();
         $store1 = Store::create([
             'user_id' => $owner1->id,
@@ -70,7 +69,6 @@ class CartAndMultiStoreCheckoutTest extends TestCase
             'status' => 'published',
         ]);
 
-        // Setup Store 2
         $owner2 = User::factory()->create();
         $store2 = Store::create([
             'user_id' => $owner2->id,
@@ -107,34 +105,29 @@ class CartAndMultiStoreCheckoutTest extends TestCase
             'status' => 'published',
         ]);
 
-        // Customer login and add items to cart
         $customer = User::factory()->create();
         $customer->roles()->attach(Role::where('slug', 'customer')->first()->id);
         $customer->refresh();
 
         Sanctum::actingAs($customer);
 
-        // Add Product A (quantity 2 -> $100)
         $addResponseA = $this->postJson('/api/v1/cart/items', [
             'product_id' => $productA->id,
             'quantity' => 2,
         ]);
         $addResponseA->assertStatus(200);
 
-        // Add Product B (quantity 1 -> $30)
         $addResponseB = $this->postJson('/api/v1/cart/items', [
             'product_id' => $productB->id,
             'quantity' => 1,
         ]);
         $addResponseB->assertStatus(200);
 
-        // Verify cart summary
         $cartSummaryResponse = $this->getJson('/api/v1/cart');
         $cartSummaryResponse->assertStatus(200)
             ->assertJsonPath('data.total_items', 3)
             ->assertJsonPath('data.total_amount', 130);
 
-        // Checkout
         $checkoutPayload = [
             'shipping_address' => [
                 'full_name' => 'Sophea Sok',
@@ -151,12 +144,10 @@ class CartAndMultiStoreCheckoutTest extends TestCase
         $checkoutResponse->assertStatus(201)
             ->assertJsonPath('success', true);
 
-        // Assert 1 Parent Order created
         $parentOrder = Order::parents()->first();
         $this->assertNotNull($parentOrder);
         $this->assertEquals(130.00, (float) $parentOrder->subtotal_amount);
 
-        // Assert 2 Child Orders created (one for each store)
         $childOrders = $parentOrder->children;
         $this->assertCount(2, $childOrders);
 
@@ -169,7 +160,6 @@ class CartAndMultiStoreCheckoutTest extends TestCase
         $this->assertEquals(100.00, (float) $childA->subtotal_amount);
         $this->assertEquals(30.00, (float) $childB->subtotal_amount);
 
-        // Assert items within child orders
         $this->assertCount(1, $childA->items);
         $this->assertEquals('Leather Shoes', $childA->items->first()->product_name);
         $this->assertEquals(2, $childA->items->first()->quantity);
@@ -178,13 +168,11 @@ class CartAndMultiStoreCheckoutTest extends TestCase
         $this->assertEquals('Cotton Shirt', $childB->items->first()->product_name);
         $this->assertEquals(1, $childB->items->first()->quantity);
 
-        // Assert stock deduction
         $productA->refresh();
         $productB->refresh();
-        $this->assertEquals(8, $productA->stock_quantity); // 10 - 2 = 8
-        $this->assertEquals(14, $productB->stock_quantity); // 15 - 1 = 14
+        $this->assertEquals(8, $productA->stock_quantity);
+        $this->assertEquals(14, $productB->stock_quantity);
 
-        // Assert cart is cleared
         $this->assertDatabaseMissing('cart_items', [
             'cart_id' => $customer->cart->id,
         ]);

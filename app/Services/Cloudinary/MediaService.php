@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Log;
 
 class MediaService
 {
-    public const MAX_UPLOAD_KB = 20480; // 20 MB
+    public const MAX_UPLOAD_KB = 20480;
 
     public const BROWSER_IMAGE_EXTENSIONS = 'jpeg,jpg,png,gif,webp,avif,bmp,ico,svg,tif,tiff,jfif,heic,heif,apng';
 
@@ -37,12 +37,6 @@ class MediaService
         protected CloudinaryService $cloudinaryService
     ) {}
 
-    /**
-     * Store uploaded media.
-     *
-     * @param  string  $folderType  ('users', 'stores', 'products', 'categories', 'brands', 'reviews', 'documents', 'messages', 'branding')
-     * @param  string  $preset  ('standard', 'avatar', 'logo', 'banner', 'full')
-     */
     public function uploadMedia(
         UploadedFile $file,
         User $user,
@@ -53,7 +47,6 @@ class MediaService
         $folder = self::FOLDERS[$folderType] ?? 'kova/general';
         $options = $this->buildUploadOptions($file, $preset, $folderType);
 
-        // Perform Cloudinary upload
         $result = $this->cloudinaryService->upload($file, $folder, $options);
 
         return DB::transaction(function () use ($user, $storeId, $result, $folder) {
@@ -71,13 +64,6 @@ class MediaService
         });
     }
 
-    /**
-     * Build Cloudinary upload transformation options based on media type and target preset.
-     * Downscales only when source dimensions exceed the target bounds (never upscales),
-     * while preserving full resolution for store banners and vector/audio/video assets.
-     *
-     * @return array<string, mixed>
-     */
     protected function buildUploadOptions(UploadedFile $file, string $preset, string $folderType): array
     {
         $mime = strtolower((string) $file->getMimeType());
@@ -85,8 +71,6 @@ class MediaService
 
         $audioExts = explode(',', self::CHAT_AUDIO_EXTENSIONS);
         if (str_starts_with($mime, 'audio/') || ($folderType === 'messages' && in_array($ext, $audioExts, true))) {
-            // Transcode voice messages to universal MP3 on upload so iOS Safari, Android, and desktop
-            // browsers all get valid duration headers, range seeking, and reliable first-tap playback.
             return [
                 'resource_type' => 'video',
                 'format' => 'mp3',
@@ -117,7 +101,6 @@ class MediaService
             ];
         }
 
-        // Standard preset: downscale to 720p only if larger than 720p (preserve portrait vs landscape)
         $maxW = 1280;
         $maxH = 720;
         $realPath = $file->getRealPath();
@@ -136,9 +119,6 @@ class MediaService
         ];
     }
 
-    /**
-     * Check whether the given user is authorized to delete a media record.
-     */
     public function canUserDeleteMedia(Media $media, User $user): bool
     {
         if ($user->isAdmin()) {
@@ -156,11 +136,6 @@ class MediaService
         return false;
     }
 
-    /**
-     * Delete media and its Cloudinary asset with authorization check (synchronous).
-     *
-     * @throws AuthorizationException
-     */
     public function deleteMedia(Media $media, User $user): bool
     {
         if (! $this->canUserDeleteMedia($media, $user)) {
@@ -171,19 +146,11 @@ class MediaService
             return false;
         }
 
-        // Delete from Cloudinary
         $this->cloudinaryService->delete($media->public_id, $media->resource_type ?: 'image');
 
-        // Delete DB record
         return (bool) $media->delete();
     }
 
-    /**
-     * Authorize media deletion immediately, then remove the remote Cloudinary asset
-     * and DB record in the background after the HTTP response is sent.
-     *
-     * @throws AuthorizationException
-     */
     public function scheduleDeleteMedia(Media $media, User $user): void
     {
         if (! $this->canUserDeleteMedia($media, $user)) {
@@ -198,10 +165,6 @@ class MediaService
         ]]);
     }
 
-    /**
-     * Schedule best-effort cleanup of a single cloud asset to run in the background
-     * after the HTTP response is flushed to the client (zero user wait time).
-     */
     public function scheduleDeleteByUrlOrMedia(
         ?string $url = null,
         ?int $mediaId = null,
@@ -220,12 +183,6 @@ class MediaService
         ]]);
     }
 
-    /**
-     * Schedule best-effort cleanup of multiple cloud assets to run in the background
-     * after the HTTP response is sent (works without a separate queue worker daemon).
-     *
-     * @param  array<int, array{url?: ?string, media_id?: ?int, public_id?: ?string, resource_type?: ?string}>  $items
-     */
     public function scheduleBulkDelete(array $items): void
     {
         $normalized = [];
@@ -272,11 +229,6 @@ class MediaService
         })->afterResponse();
     }
 
-    /**
-     * Execute cleanup for a batch of media targets.
-     *
-     * @param  array<int, array{url?: ?string, media_id?: ?int, public_id?: ?string, resource_type?: ?string}>  $items
-     */
     public function deleteMany(array $items): int
     {
         $deletedCount = 0;
@@ -295,9 +247,6 @@ class MediaService
         return $deletedCount;
     }
 
-    /**
-     * Check if a media URL or media_id is still referenced by any live database entity.
-     */
     public function isAssetStillReferenced(?string $url, ?int $mediaId = null): bool
     {
         if ($mediaId && ProductImage::where('media_id', $mediaId)->exists()) {
@@ -331,10 +280,6 @@ class MediaService
         return false;
     }
 
-    /**
-     * Best-effort cleanup of an old/removed Cloudinary asset by URL, media_id, or public_id.
-     * Safely ignores external (non-Cloudinary) URLs and never throws if remote cleanup fails.
-     */
     public function deleteByUrlOrMedia(
         ?string $url = null,
         ?int $mediaId = null,
@@ -365,7 +310,6 @@ class MediaService
             $checkUrl = $media?->secure_url ?? $url;
             $checkMediaId = $media?->id ?? $mediaId;
             if ($this->isAssetStillReferenced($checkUrl, $checkMediaId)) {
-                // Still referenced by a saved entity — keep the cloud asset intact
                 return false;
             }
 
@@ -397,11 +341,6 @@ class MediaService
         return false;
     }
 
-    /**
-     * Parse Cloudinary public_id and resource_type from a standard res.cloudinary.com URL.
-     *
-     * @return array{public_id: string, resource_type: string}|null
-     */
     public function extractCloudinaryAsset(?string $url): ?array
     {
         if (empty($url) || ! str_contains($url, 'res.cloudinary.com')) {
@@ -413,7 +352,6 @@ class MediaService
             return null;
         }
 
-        // Match /{cloud_name}/{resource_type}/upload/{rest}
         if (! preg_match('#^/[^/]+/(image|video|raw)/upload/(.+)$#', $path, $matches)) {
             return null;
         }
@@ -423,17 +361,14 @@ class MediaService
 
         $segments = explode('/', $rest);
 
-        // Strip optional signed delivery segment (s--xxxx--)
         if (count($segments) > 1 && preg_match('/^s--[^\/]+--$/', $segments[0])) {
             array_shift($segments);
         }
 
-        // Strip any leading Cloudinary transformation segments (e.g. w_256,h_256,c_limit or f_auto)
         while (count($segments) > 1 && (str_contains($segments[0], ',') || preg_match('/^[a-z]{1,3}_[^\/]+$/', $segments[0]))) {
             array_shift($segments);
         }
 
-        // Strip the single Cloudinary version segment immediately preceding the public_id (e.g. v1730000000)
         if (count($segments) > 1 && preg_match('/^v\d+$/', $segments[0])) {
             array_shift($segments);
         }
@@ -443,7 +378,6 @@ class MediaService
             return null;
         }
 
-        // Cloudinary raw public_ids include their extension; image/video public_ids omit the file extension
         $extractedPublicId = $resourceType === 'raw'
             ? $assetPath
             : preg_replace('/\.[a-zA-Z0-9]+$/', '', $assetPath);

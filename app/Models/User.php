@@ -14,7 +14,6 @@ use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
-    /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
     protected $attributes = [
@@ -42,11 +41,6 @@ class User extends Authenticatable
         'remember_token',
     ];
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -64,17 +58,11 @@ class User extends Authenticatable
         return $this->last_active_at !== null && $this->last_active_at->gt(now()->subMinutes(2));
     }
 
-    /**
-     * Roles relationship.
-     */
     public function roles(): BelongsToMany
     {
         return $this->belongsToMany(Role::class, 'user_roles')->withTimestamps();
     }
 
-    /**
-     * Check if user has given role(s).
-     */
     public function hasRole(string|array $roles): bool
     {
         $roleList = is_array($roles) ? $roles : [$roles];
@@ -82,9 +70,6 @@ class User extends Authenticatable
         return $this->roles->pluck('slug')->intersect($roleList)->isNotEmpty();
     }
 
-    /**
-     * Check if user has permission.
-     */
     public function hasPermission(string $permission): bool
     {
         if ($this->isAdmin()) {
@@ -174,9 +159,6 @@ class User extends Authenticatable
         return $this->hasMany(StoreMember::class);
     }
 
-    /**
-     * Whether this account is eligible to connect to the Kova Seller/Admin Telegram Bot.
-     */
     public function canUseTelegramBot(): bool
     {
         if ($this->isAdmin() || $this->isStoreOwner()) {

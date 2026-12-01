@@ -12,7 +12,6 @@ class RolesAndPermissionsSeeder extends Seeder
 {
     public function run(): void
     {
-        // 1. Roles
         $adminRole = Role::firstOrCreate(
             ['slug' => 'admin'],
             ['name' => 'Root Administrator', 'description' => 'Full marketplace access and administration.']
@@ -28,9 +27,7 @@ class RolesAndPermissionsSeeder extends Seeder
             ['name' => 'Customer', 'description' => 'Can browse products, place orders, and submit reviews.']
         );
 
-        // 2. Permissions
         $permissions = [
-            // Admin permissions
             ['slug' => 'manage-platform', 'name' => 'Manage Platform Settings', 'group' => 'admin'],
             ['slug' => 'manage-stores', 'name' => 'Manage Store Applications & Stores', 'group' => 'admin'],
             ['slug' => 'manage-users', 'name' => 'Manage Users', 'group' => 'admin'],
@@ -40,7 +37,6 @@ class RolesAndPermissionsSeeder extends Seeder
             ['slug' => 'view-admin-reports', 'name' => 'View Admin Reports & Audit Logs', 'group' => 'admin'],
             ['slug' => 'manage-disputes', 'name' => 'Manage Customer & Store Disputes', 'group' => 'admin'],
 
-            // Store Owner permissions
             ['slug' => 'manage-own-store', 'name' => 'Manage Store Profile & Settings', 'group' => 'store'],
             ['slug' => 'manage-own-products', 'name' => 'Manage Store Products & Variants', 'group' => 'store'],
             ['slug' => 'manage-own-inventory', 'name' => 'Manage Inventory Movements', 'group' => 'store'],
@@ -50,7 +46,6 @@ class RolesAndPermissionsSeeder extends Seeder
             ['slug' => 'manage-own-promotions', 'name' => 'Manage Store Promotions', 'group' => 'store'],
             ['slug' => 'view-own-analytics', 'name' => 'View Store Analytics & Revenue', 'group' => 'store'],
 
-            // Customer permissions
             ['slug' => 'place-orders', 'name' => 'Place Orders', 'group' => 'customer'],
             ['slug' => 'write-reviews', 'name' => 'Submit Verified Reviews', 'group' => 'customer'],
             ['slug' => 'apply-store', 'name' => 'Apply for Store Owner', 'group' => 'customer'],
@@ -67,7 +62,6 @@ class RolesAndPermissionsSeeder extends Seeder
             }
         }
 
-        // 3. Create Root Administrator user
         $admin = User::firstOrCreate(
             ['email' => 'admin@kovaglobal.com'],
             [

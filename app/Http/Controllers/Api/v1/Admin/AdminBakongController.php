@@ -16,9 +16,6 @@ class AdminBakongController extends Controller
         protected BakongService $bakongService
     ) {}
 
-    /**
-     * Platform-wide Bakong monitoring overview.
-     */
     public function overview(): JsonResponse
     {
         $connectedStoresCount = BakongAccount::where('connection_status', 'connected')->count();
@@ -47,9 +44,6 @@ class AdminBakongController extends Controller
         ]);
     }
 
-    /**
-     * List all merchant Bakong accounts (with security: tokens encrypted, never plaintext).
-     */
     public function accounts(Request $request): JsonResponse
     {
         $accounts = BakongAccount::with('store:id,name,slug,email')
@@ -59,9 +53,6 @@ class AdminBakongController extends Controller
         return $this->successResponse($accounts);
     }
 
-    /**
-     * List all platform Bakong transactions.
-     */
     public function transactions(Request $request): JsonResponse
     {
         $query = BakongTransaction::with(['store:id,name,slug', 'childOrder:id,order_number']);

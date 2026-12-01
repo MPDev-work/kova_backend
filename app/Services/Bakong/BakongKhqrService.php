@@ -20,9 +20,6 @@ class BakongKhqrService
         protected BakongService $bakongService
     ) {}
 
-    /**
-     * Ensure the store has a Bakong account ID and the platform (or fallback store) token is active.
-     */
     protected function assertStoreReadyForKhqr(Store $store): \App\Models\BakongAccount
     {
         $bakongAccount = $store->bakongAccount;
@@ -69,15 +66,11 @@ class BakongKhqrService
         return $bakongAccount;
     }
 
-    /**
-     * Generate dynamic KHQR transaction for a child order.
-     */
     public function generateForChildOrder(
         Order $childOrder,
         Order $parentOrder,
         bool $forceNew = false
     ): BakongTransaction {
-        // Reuse existing active KHQR stored in database unless caller explicitly requested a fresh timeout
         $existing = BakongTransaction::where('child_order_id', $childOrder->id)
             ->where('payment_status', 'pending')
             ->where('expires_at', '>', now())
@@ -87,7 +80,6 @@ class BakongKhqrService
             if (! $forceNew && str_contains((string) $existing->khqr_payload, '99340013')) {
                 return $existing;
             }
-            // Expire previous pending QR so the newly generated KHQR starts a fresh timeout window
             $existing->update(['payment_status' => 'expired']);
         }
 
@@ -106,7 +98,6 @@ class BakongKhqrService
             ? (float) round((float) $childOrder->total_amount, 0)
             : (float) round((float) $childOrder->total_amount, 2);
 
-        // Clean ASCII alphanumeric bill number (<= 20 chars) for maximum compatibility across all Cambodian banking apps
         $billNumber = substr('KV'.$childOrder->id.strtoupper(Str::random(6)), 0, 20);
         $transactionReference = 'TXN-'.Str::uuid()->toString();
 
@@ -127,7 +118,6 @@ class BakongKhqrService
         $qrMd5 = '';
 
         try {
-            // Generate official KHQR using Bakong KHQR SDK
             $individualInfo = new IndividualInfo(
                 bakongAccountID: trim((string) $bakongAccount->bakong_account_id),
                 merchantName: $merchantName,
@@ -145,8 +135,6 @@ class BakongKhqrService
                 throw new \RuntimeException('Bakong KHQR SDK did not return a valid QR payload.');
             }
 
-            // Ensure Dynamic KHQR Tag 99 includes both 00 (creationTimestamp) and 01 (expirationTimestamp)
-            // as required by NBC Bakong KHQR v1.2+ and Cambodian banking apps (ABA, ACLEDA, Wing, Bakong).
             $khqrPayload = $this->ensureDynamicExpirationTimestamp(
                 (string) $response->data['qr'],
                 $expirationMinutes
@@ -158,7 +146,6 @@ class BakongKhqrService
             ]);
         }
 
-        // Store transaction in database
         return BakongTransaction::create([
             'store_id' => $store->id,
             'parent_order_id' => $parentOrder->id,
@@ -174,9 +161,6 @@ class BakongKhqrService
         ]);
     }
 
-    /**
-     * Generate dynamic KHQR transaction for a pending checkout session (before an Order row is created).
-     */
     public function generateForCheckoutSession(
         CheckoutSession $session,
         Store $store,
@@ -252,10 +236,6 @@ class BakongKhqrService
         ]);
     }
 
-    /**
-     * Upgrade Tag 99 (99170013<createdMs>) to include subtag 01 (expirationTimestamp: 99340013<createdMs>0113<expiresMs>)
-     * and recompute the EMVCo CRC-16/CCITT-FALSE checksum (Tag 6304).
-     */
     private function ensureDynamicExpirationTimestamp(string $qr, int $expirationMinutes): string
     {
         if (! preg_match('/99170013(\d{13})6304[0-9A-Fa-f]{4}$/', $qr, $matches)) {
@@ -267,18 +247,13 @@ class BakongKhqrService
         $createdStr = str_pad((string) $createdMs, 13, '0', STR_PAD_LEFT);
         $expiresStr = str_pad((string) $expiresMs, 13, '0', STR_PAD_LEFT);
 
-        $prefix = substr($qr, 0, -29); // strip "99170013<13digits>6304<4hex>"
+        $prefix = substr($qr, 0, -29);
         $tag99 = EMV::TIMESTAMP_TAG.'34'.'0013'.$createdStr.'0113'.$expiresStr;
         $khqrWithCrcTag = $prefix.$tag99.EMV::CRC.EMV::CRC_LENGTH;
 
         return $khqrWithCrcTag.Utils::crc16($khqrWithCrcTag);
     }
 
-    /**
-     * Generate dynamic KHQR transactions for all child orders under a parent order.
-     *
-     * @return array<BakongTransaction>
-     */
     public function generateForParentOrder(Order $parentOrder): array
     {
         $transactions = [];

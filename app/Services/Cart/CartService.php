@@ -11,9 +11,6 @@ use Illuminate\Validation\ValidationException;
 
 class CartService
 {
-    /**
-     * Get or create active cart for user or guest session.
-     */
     public function getOrCreateCart(?User $user = null, ?string $sessionId = null): Cart
     {
         if ($user) {
@@ -29,9 +26,6 @@ class CartService
         ]);
     }
 
-    /**
-     * Add item to cart.
-     */
     public function addItem(
         Cart $cart,
         int $productId,
@@ -89,9 +83,6 @@ class CartService
         return $cartItem->load(['product.primaryImage', 'variant', 'store']);
     }
 
-    /**
-     * Update quantity of a cart item. Returns null when quantity <= 0 removes the item.
-     */
     public function updateItemQuantity(Cart $cart, int $cartItemId, int $quantity): ?CartItem
     {
         $item = CartItem::where('cart_id', $cart->id)->findOrFail($cartItemId);
@@ -117,19 +108,11 @@ class CartService
         return $item->load(['product.primaryImage', 'variant', 'store']);
     }
 
-    /**
-     * Remove item from cart.
-     */
     public function removeItem(Cart $cart, int $cartItemId): bool
     {
         return (bool) CartItem::where('cart_id', $cart->id)->where('id', $cartItemId)->delete();
     }
 
-    /**
-     * Remove multiple selected items from cart.
-     *
-     * @param  array<int, int>  $cartItemIds
-     */
     public function removeItems(Cart $cart, array $cartItemIds): int
     {
         $ids = array_values(array_unique(array_map('intval', $cartItemIds)));
@@ -140,17 +123,11 @@ class CartService
         return CartItem::where('cart_id', $cart->id)->whereIn('id', $ids)->delete();
     }
 
-    /**
-     * Clear all items in cart.
-     */
     public function clearCart(Cart $cart): bool
     {
         return (bool) CartItem::where('cart_id', $cart->id)->delete();
     }
 
-    /**
-     * Get cart details grouped by store with live calculated prices.
-     */
     public function getCartSummary(Cart $cart): array
     {
         $items = CartItem::where('cart_id', $cart->id)
@@ -181,7 +158,6 @@ class CartService
                 ];
             }
 
-            // Always calculate unit price dynamically from database
             $unitPrice = $item->variant ? (float) $item->variant->price : (float) $item->product->effective_price;
             $lineSubtotal = round($unitPrice * $item->quantity, 2);
             $itemFreeShipping = (bool) $item->product->free_shipping;
@@ -217,9 +193,6 @@ class CartService
         ];
     }
 
-    /**
-     * Synchronize guest cart into user's persistent cart upon login.
-     */
     public function syncGuestCartToUser(string $sessionId, User $user): Cart
     {
         $guestCart = Cart::where('session_id', $sessionId)->first();

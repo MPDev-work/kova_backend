@@ -22,9 +22,6 @@ class StoreProductController extends Controller
     public function __construct(
         protected MediaService $mediaService
     ) {}
-    /**
-     * List all products for current store.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -51,9 +48,6 @@ class StoreProductController extends Controller
         return $this->successResponse($products);
     }
 
-    /**
-     * Store a new product.
-     */
     public function store(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -80,19 +74,16 @@ class StoreProductController extends Controller
             'seo_description' => ['nullable', 'string', 'max:500'],
             'seo_keywords' => ['nullable', 'string', 'max:255'],
 
-            // Images array
             'images' => ['nullable', 'array'],
             'images.*.image_url' => ['required', 'string', 'url'],
             'images.*.media_id' => ['nullable', 'integer'],
             'images.*.sort_order' => ['nullable', 'integer'],
             'images.*.is_primary' => ['nullable', 'boolean'],
 
-            // Attributes array
             'attributes' => ['nullable', 'array'],
             'attributes.*.name' => ['required', 'string'],
             'attributes.*.values' => ['required', 'array'],
 
-            // Variants array
             'variants' => ['nullable', 'array'],
             'variants.*.sku' => ['required', 'string', 'max:100', 'distinct', 'unique:product_variants,sku'],
             'variants.*.name' => ['required', 'string'],
@@ -116,12 +107,10 @@ class StoreProductController extends Controller
                 'low_stock_threshold' => $validated['low_stock_threshold'] ?? 5,
             ]));
 
-            // Images
             if (! empty($validated['images'])) {
                 $this->syncProductImages($product, $validated['images']);
             }
 
-            // Attributes
             if (! empty($validated['attributes'])) {
                 foreach ($validated['attributes'] as $attr) {
                     ProductAttribute::create([
@@ -132,7 +121,6 @@ class StoreProductController extends Controller
                 }
             }
 
-            // Variants
             if (! empty($validated['variants'])) {
                 foreach ($validated['variants'] as $var) {
                     ProductVariant::create([
@@ -147,7 +135,6 @@ class StoreProductController extends Controller
                 }
             }
 
-            // Record initial inventory movement
             if ($product->stock_quantity > 0) {
                 InventoryMovement::create([
                     'store_id' => $store->id,
@@ -169,9 +156,6 @@ class StoreProductController extends Controller
         );
     }
 
-    /**
-     * Show single product for store owner.
-     */
     public function show(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -184,9 +168,6 @@ class StoreProductController extends Controller
         return $this->successResponse($product);
     }
 
-    /**
-     * Update product.
-     */
     public function update(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -214,7 +195,6 @@ class StoreProductController extends Controller
             'seo_description' => ['nullable', 'string', 'max:500'],
             'seo_keywords' => ['nullable', 'string', 'max:255'],
 
-            // Optional images array (only synced when provided)
             'images' => ['sometimes', 'array', 'max:8'],
             'images.*.id' => ['nullable', 'integer'],
             'images.*.image_url' => ['required', 'string', 'url'],
@@ -243,7 +223,6 @@ class StoreProductController extends Controller
             }
         });
 
-        // Clean up removed product images from Cloudinary in the background after response
         if (! empty($removedImages)) {
             $this->mediaService->scheduleBulkDelete(
                 array_map(static fn (array $oldImg) => [
@@ -260,13 +239,6 @@ class StoreProductController extends Controller
         );
     }
 
-    /**
-     * Sync product gallery images, guarantee exactly one primary image when non-empty,
-     * and return metadata of removed images for cloud storage cleanup.
-     *
-     * @param  array<int, array<string, mixed>>  $images
-     * @return array<int, array{image_url: ?string, media_id: ?int, public_id: ?string}>
-     */
     protected function syncProductImages(Product $product, array $images): array
     {
         $existingImages = $product->images()->get();
@@ -294,7 +266,6 @@ class StoreProductController extends Controller
             return $removedImages;
         }
 
-        // Determine the single primary index (first flagged primary, or fallback to index 0)
         $primaryIdx = 0;
         foreach ($images as $idx => $img) {
             if (! empty($img['is_primary'])) {
@@ -324,9 +295,6 @@ class StoreProductController extends Controller
         return $removedImages;
     }
 
-    /**
-     * Delete product and clean up its cloud-hosted images.
-     */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;

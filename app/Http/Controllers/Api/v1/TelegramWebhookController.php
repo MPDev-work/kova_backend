@@ -23,10 +23,6 @@ class TelegramWebhookController extends Controller
         protected TelegramNotificationService $telegram
     ) {}
 
-    /**
-     * Handle incoming Telegram Bot webhook updates.
-     * Flow: /start -> [Login] [Exit] -> Email -> Password -> Role-based Greeting & Notifications.
-     */
     public function handle(Request $request): JsonResponse
     {
         $expectedSecret = $this->telegram->getWebhookSecret();
@@ -42,21 +38,14 @@ class TelegramWebhookController extends Controller
         return response()->json(['ok' => true]);
     }
 
-    /**
-     * Process a single Telegram update payload (used by both production webhook and local `php artisan telegram:poll`).
-     *
-     * @param  array<string, mixed>  $payload
-     */
     public function processUpdate(array $payload): void
     {
-        // 1. Inline button callbacks (Login, Exit, Logout, Status)
         if (! empty($payload['callback_query'])) {
             $this->handleCallbackQuery($payload['callback_query']);
 
             return;
         }
 
-        // 2. Incoming text messages
         $message = $payload['message'] ?? null;
         if (! is_array($message)) {
             return;
@@ -75,7 +64,6 @@ class TelegramWebhookController extends Controller
         $username = isset($from['username']) ? (string) $from['username'] : null;
         $firstName = isset($from['first_name']) ? (string) $from['first_name'] : null;
 
-        // Check for slash commands first (always interrupt any in-progress prompt)
         if (str_starts_with($text, '/')) {
             $parts = preg_split('/\s+/', $text, 2) ?: [];
             $command = explode('@', strtolower((string) ($parts[0] ?? '')))[0];
@@ -93,7 +81,6 @@ class TelegramWebhookController extends Controller
             return;
         }
 
-        // Check if this chat is mid-way through email -> password login
         $state = $this->getState($chatId);
         if (is_array($state)) {
             $step = (string) ($state['step'] ?? '');
@@ -119,7 +106,6 @@ class TelegramWebhookController extends Controller
             }
         }
 
-        // Plain-text fallback for Login / Exit / Logout
         $lower = strtolower($text);
         match ($lower) {
             'login' => $this->startLoginFlow($chatId),
@@ -130,11 +116,6 @@ class TelegramWebhookController extends Controller
         };
     }
 
-    /**
-     * /start:
-     * - If logged out: show welcome message with two buttons: [Login] and [Exit].
-     * - If already logged in: show current session with [Status] and [Logout].
-     */
     protected function handleStart(string $chatId): void
     {
         $this->clearState($chatId);
@@ -176,9 +157,6 @@ class TelegramWebhookController extends Controller
         );
     }
 
-    /**
-     * User clicked Login (or typed /login): prompt for email.
-     */
     protected function startLoginFlow(string $chatId): void
     {
         $existing = TelegramConnection::active()
@@ -210,9 +188,6 @@ class TelegramWebhookController extends Controller
         );
     }
 
-    /**
-     * Step 1: Receive and validate email, then prompt for password.
-     */
     protected function handleEmailInput(string $chatId, string $rawEmail): void
     {
         $email = strtolower(trim($rawEmail));
@@ -245,9 +220,6 @@ class TelegramWebhookController extends Controller
         );
     }
 
-    /**
-     * Step 2: Verify email + password, delete password message, connect user, and send role-specific greeting.
-     */
     protected function handlePasswordInput(
         string $chatId,
         int $messageId,
@@ -257,14 +229,12 @@ class TelegramWebhookController extends Controller
         ?string $username,
         ?string $firstName
     ): void {
-        // Immediately delete the user's password message from Telegram chat for privacy
         if ($messageId > 0) {
             $this->telegram->deleteMessage($chatId, $messageId);
         }
 
         $this->clearState($chatId);
 
-        // Simple brute-force guard per chat
         $attemptKey = $this->attemptKey($chatId);
         $attempts = (int) Cache::get($attemptKey, 0);
         if ($attempts >= self::MAX_LOGIN_ATTEMPTS) {
@@ -321,7 +291,6 @@ class TelegramWebhookController extends Controller
             return;
         }
 
-        // Valid Seller or Admin credentials!
         Cache::forget($attemptKey);
 
         $connection = $this->telegram->connectChatToUser(
@@ -361,9 +330,6 @@ class TelegramWebhookController extends Controller
         );
     }
 
-    /**
-     * User clicked Exit (or typed /exit): cancel login flow and say goodbye.
-     */
     protected function handleExit(string $chatId): void
     {
         $this->clearState($chatId);
@@ -374,9 +340,6 @@ class TelegramWebhookController extends Controller
         );
     }
 
-    /**
-     * User clicked Logout (or typed /logout): deactivate connection & stop notifications.
-     */
     protected function handleLogout(string $chatId): void
     {
         $this->clearState($chatId);
@@ -409,9 +372,6 @@ class TelegramWebhookController extends Controller
         );
     }
 
-    /**
-     * /status: show active session details.
-     */
     protected function handleStatus(string $chatId): void
     {
         $connection = TelegramConnection::active()
@@ -462,9 +422,6 @@ class TelegramWebhookController extends Controller
         );
     }
 
-    /**
-     * @param  array<string, mixed>  $callbackQuery
-     */
     protected function handleCallbackQuery(array $callbackQuery): void
     {
         $callbackId = (string) ($callbackQuery['id'] ?? '');
@@ -490,14 +447,10 @@ class TelegramWebhookController extends Controller
                     'callback_query_id' => $callbackId,
                 ]);
             } catch (\Throwable) {
-                // Ignore non-critical ack failures
             }
         }
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     protected function loginOrExitKeyboard(): array
     {
         return [
@@ -510,9 +463,6 @@ class TelegramWebhookController extends Controller
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     protected function exitOnlyKeyboard(): array
     {
         return [
@@ -524,9 +474,6 @@ class TelegramWebhookController extends Controller
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     protected function loggedInKeyboard(): array
     {
         return [
@@ -549,9 +496,6 @@ class TelegramWebhookController extends Controller
         return "telegram_bot_attempts:{$chatId}";
     }
 
-    /**
-     * @return array<string, mixed>|null
-     */
     protected function getState(string $chatId): ?array
     {
         $val = Cache::get($this->stateKey($chatId));
@@ -559,9 +503,6 @@ class TelegramWebhookController extends Controller
         return is_array($val) ? $val : null;
     }
 
-    /**
-     * @param  array<string, mixed>  $state
-     */
     protected function setState(string $chatId, array $state): void
     {
         Cache::put($this->stateKey($chatId), $state, now()->addMinutes(self::STATE_TTL_MINUTES));

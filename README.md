@@ -1,58 +1,151 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Kova Marketplace — Backend API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+RESTful API powering the **Kova** multi-vendor marketplace platform, built with **Laravel 13**, **PHP 8.3+**, **MariaDB / MySQL**, **Laravel Sanctum**, **Bakong KHQR**, **Cloudinary**, and **Telegram**.
 
-## About Laravel
+---
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## Tech Stack
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **Framework:** Laravel `^13.17` (`PHP ^8.3`, `ext-bcmath`)
+- **Authentication:** `laravel/sanctum` (`^4.0`) + Google OAuth via `laravel/socialite` (`^5.32`)
+- **Payments:** Bakong KHQR Open API (`khqr-gateway/bakong-khqr-php` `^1.0`)
+- **Media Storage & Transcoding:** Cloudinary (`cloudinary/cloudinary_php` `^3.3`) — image optimization & voice-message MP3 transcoding
+- **Notifications & OTP:** Email OTP, SMS OTP (`plasgate`, `twilio`, `vonage`), and Telegram Bot notifications/webhook
+- **Testing:** PHPUnit `^12.5.12` + Mockery
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## Key Architecture & Features
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+- **Multi-Role Access Control:** Strictly isolated `customer`, `store_owner`, and `admin` roles enforced by `RoleMiddleware`, `ApprovedStoreMiddleware`, `EnsureActiveUserMiddleware`, and `TenantIsolationMiddleware` (`bootstrap/app.php`).
+- **Multi-Store Checkout & Deferred KHQR Sessions:**
+    - Splits single customer checkouts into a **Parent Order** + per-store **Child Orders** (`OrderService`).
+    - Supports deferred Bakong KHQR `CheckoutSession` materialization (orders, stock deduction, and cart cleanup finalize atomically on payment verification or timeout).
+    - Decimal-safe (`ext-bcmath`) platform commission & store ledger accounting (`CommissionService`).
+- **Shipping Engine:** Cambodia's 25 provinces seeded (`CambodiaProvincesSeeder`) with platform-wide & store-specific shipping methods, free-delivery thresholds, and province-level rate overrides (`ShippingService`).
+- **Media & Voice Messaging:**
+    - Uploads images, PDFs, videos, and chat audio up to **20 MB** (`MediaController`, `MediaService`).
+    - Chat voice recordings are transcoded to universal `mp3` on Cloudinary and linked in `support_ticket_messages.metadata`.
+    - Scheduled background cleanup deletes removed/orphan Cloudinary assets when unreferenced.
+- **Customer ↔ Store & Platform Messaging:** Support ticket threads (`SupportTicket`, `SupportTicketMessage`) supporting text, images, voice notes, order/product context cards, read receipts, and soft-deletion per side.
+- **Scheduled Maintenance:** Daily purge of accounts whose 30-day deletion grace period has elapsed (`users:purge-scheduled-deletions` in `routes/console.php`).
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+---
 
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
+## Project Structure
 
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
-
-```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+```text
+backend/
+├── app/
+│   ├── Console/Commands/       # PurgeScheduledUserDeletions, Telegram bot commands
+│   ├── Http/
+│   │   ├── Controllers/Api/v1/ # Auth, Catalog, Cart, Checkout, Orders, Customer, Media, StoreOwner/, Admin/
+│   │   ├── Middleware/         # active.user, role, store.approved, tenant.isolate
+│   │   └── Requests/           # FormRequest validation classes
+│   ├── Jobs/                   # VerifyBakongPaymentJob
+│   ├── Mail/                   # Verification & notification mailables
+│   ├── Models/                 # Eloquent models (48-table schema)
+│   └── Services/               # Order, Shipping, Cart, Bakong, Commission, Cloudinary, Auth, Notification
+├── bootstrap/app.php           # Middleware aliases & standardized JSON API exception rendering
+├── database/
+│   ├── migrations/             # Schema definitions & composite performance indexes
+│   └── seeders/                # RolesAndPermissionsSeeder, PlatformSettingsSeeder, CambodiaProvincesSeeder
+├── resources/views/emails/     # Blade email templates
+├── routes/
+│   ├── api.php                 # Versioned API routes (/api/v1/*)
+│   └── console.php             # Artisan commands & daily schedule
+└── tests/Feature/              # Feature & integration test suites
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+---
 
-## Contributing
+## Prerequisites
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+- PHP `>= 8.3` with `bcmath`, `pdo_mysql` (or `pdo_sqlite`), `openssl`, `mbstring`, `fileinfo`
+- Composer
+- MariaDB `10.11+` / MySQL `8.0+` (or SQLite for local/testing)
 
-## Code of Conduct
+---
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Getting Started
 
-## Security Vulnerabilities
+1. **Install PHP dependencies:**
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+    ```bash
+    cd backend
+    composer install
+    ```
 
-## License
+2. **Configure environment variables:**
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+    ```bash
+    cp .env.example .env
+    php artisan key:generate
+    ```
+
+    Update `.env` with your database credentials and service keys (see **Environment Variables** below).
+
+3. **Run migrations & seeders:**
+
+    ```bash
+    php artisan migrate
+    php artisan db:seed
+    ```
+
+    `DatabaseSeeder` seeds roles/permissions, default platform settings, and Cambodia provinces.
+
+4. **Start the local API server:**
+
+    ```bash
+    php artisan serve
+    ```
+
+    The API will be available at `http://127.0.0.1:8000` (health check at `/up`, API prefix `/api/v1`).
+
+    If you run asynchronous queued jobs (`VerifyBakongPaymentJob`) with `QUEUE_CONNECTION=database`, also run:
+
+    ```bash
+    php artisan queue:work
+    ```
+
+---
+
+## Environment Variables (`.env.example`)
+
+| Group               | Variables                                                                                          | Notes                                                                            |
+| :------------------ | :------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------- |
+| **App & CORS**      | `APP_URL`, `FRONTEND_URL`, `SANCTUM_STATEFUL_DOMAINS`                                              | Defaults to `http://localhost:8000` (API) and `http://localhost:5173` (frontend) |
+| **Database**        | `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`                 | Supports `mysql` / `mariadb` or `sqlite`                                         |
+| **Google OAuth**    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI`                                  | Socialite callback `${APP_URL}/api/v1/auth/google/callback`                      |
+| **Cloudinary**      | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `CLOUDINARY_UPLOAD_PREFIX` | Defaults upload prefix to `kova`                                                 |
+| **Bakong KHQR**     | `BAKONG_ENVIRONMENT`, `BAKONG_API_URL`, `BAKONG_HTTP_TIMEOUT`, `BAKONG_QR_EXPIRATION_MINUTES`      | Defaults to `https://api-bakong.nbc.gov.kh`, 15 min expiry                       |
+| **Login & SMS OTP** | `AUTH_LOGIN_OTP_ENABLED`, `SMS_DRIVER`, `PLASGATE_*`, `TWILIO_*`, `VONAGE_*`                       | `AUTH_LOGIN_OTP_ENABLED=false` by default                                        |
+
+---
+
+## API Overview (`/api/v1`)
+
+All endpoints live in [`routes/api.php`](routes/api.php):
+
+- **Public Storefront:** `/settings`, `/auth/*`, `/stores/*`, `/categories/*`, `/products/*`, `/cart/*`, `/shipping/*`, `/promotions/*`, `/reviews/products/{productId}`, `/payments/bakong/*`
+- **Authenticated Customer (`auth:sanctum`, `active.user`):** `/users/*`, `/store-applications/*`, `/wishlist/*`, `/checkout/*`, `/orders/*`, `/media/*`, `/stores/{id}/follow`, `/customer/*`, `/notifications/*`, `/reports/sales`
+- **Seller Center (`role:store_owner`, `store.approved`, `tenant.isolate`):** `/store-owner/dashboard`, `/store-owner/profile`, `/store-owner/products/*`, `/store-owner/inventory/*`, `/store-owner/orders/*`, `/store-owner/bakong/*`, `/store-owner/promotions/*`, `/store-owner/payouts/*`, `/store-owner/reviews`, `/store-owner/followers`, `/store-owner/tickets/*`
+- **Root Admin Console (`role:admin`):** `/admin/dashboard`, `/admin/store-applications/*`, `/admin/stores/*`, `/admin/categories/*`, `/admin/users/*`, `/admin/bakong/*`, `/admin/shipping/*`, `/admin/settings`, `/admin/disputes/*`, `/admin/tickets/*`, `/admin/audit-logs`, `/admin/telegram/sync-webhook`
+
+---
+
+## Artisan Commands & Testing
+
+```bash
+# Run PHPUnit feature/unit test suite (configured in phpunit.xml with SQLite :memory:)
+composer test
+# or
+php artisan test
+
+# Purge accounts past the 30-day scheduled deletion window
+php artisan users:purge-scheduled-deletions
+
+# Telegram bot utilities
+php artisan telegram:setup-webhook
+php artisan telegram:poll
+```

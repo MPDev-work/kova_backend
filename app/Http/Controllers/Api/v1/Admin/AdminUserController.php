@@ -11,9 +11,6 @@ use Illuminate\Http\Request;
 
 class AdminUserController extends Controller
 {
-    /**
-     * List users with role and status filtering.
-     */
     public function index(Request $request): JsonResponse
     {
         $query = User::with(['roles', 'store']);
@@ -41,9 +38,6 @@ class AdminUserController extends Controller
         return $this->successResponse($users);
     }
 
-    /**
-     * View user details.
-     */
     public function show(int $id): JsonResponse
     {
         $user = User::with(['roles', 'store', 'addresses', 'orders' => fn ($q) => $q->latest()->limit(5)])
@@ -52,9 +46,6 @@ class AdminUserController extends Controller
         return $this->successResponse($user);
     }
 
-    /**
-     * Toggle user status (active / suspended).
-     */
     public function toggleStatus(int $id, Request $request): JsonResponse
     {
         $request->validate([
@@ -72,7 +63,7 @@ class AdminUserController extends Controller
         $user->save();
 
         if ($user->status === 'suspended') {
-            $user->tokens()->delete(); // Revoke all active sessions
+            $user->tokens()->delete();
         }
 
         AuditLog::log('user_status_changed', User::class, $user->id, null, ['status' => $oldStatus], ['status' => $user->status], $request->user()->id);
@@ -80,9 +71,6 @@ class AdminUserController extends Controller
         return $this->successResponse($user, "User status updated to {$user->status}.");
     }
 
-    /**
-     * Update user role (strict single primary role: admin > store_owner > customer).
-     */
     public function updateRoles(int $id, Request $request): JsonResponse
     {
         $request->validate([
@@ -96,7 +84,6 @@ class AdminUserController extends Controller
             ->unique()
             ->values();
 
-        // Enforce single mutually exclusive primary workspace role
         if ($requested->contains('admin')) {
             $primarySlug = 'admin';
         } elseif ($requested->contains('store_owner')) {

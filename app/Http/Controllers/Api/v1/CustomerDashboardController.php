@@ -18,9 +18,6 @@ use Illuminate\Support\Str;
 
 class CustomerDashboardController extends Controller
 {
-    /**
-     * List customer saved addresses.
-     */
     public function addresses(Request $request): JsonResponse
     {
         $addresses = $request->user()->addresses()->orderBy('is_default', 'desc')->get();
@@ -28,9 +25,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse($addresses);
     }
 
-    /**
-     * Add new address.
-     */
     public function storeAddress(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -57,9 +51,6 @@ class CustomerDashboardController extends Controller
         return $this->createdResponse($address, 'Address saved successfully.');
     }
 
-    /**
-     * Update an existing address.
-     */
     public function updateAddress(int $id, Request $request): JsonResponse
     {
         $user = $request->user();
@@ -87,9 +78,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse($address->fresh(), 'Address updated successfully.');
     }
 
-    /**
-     * Set an address as default.
-     */
     public function setDefaultAddress(int $id, Request $request): JsonResponse
     {
         $user = $request->user();
@@ -101,9 +89,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse($address->fresh(), 'Default address updated.');
     }
 
-    /**
-     * Delete an address.
-     */
     public function deleteAddress(int $id, Request $request): JsonResponse
     {
         $address = $request->user()->addresses()->findOrFail($id);
@@ -112,9 +97,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse(null, 'Address deleted.');
     }
 
-    /**
-     * Customer reviews history.
-     */
     public function reviews(Request $request): JsonResponse
     {
         $reviews = Review::where('user_id', $request->user()->id)
@@ -125,10 +107,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse($reviews);
     }
 
-    /**
-     * Support / Direct message conversations list.
-     * Supports Customer (own threads), Seller (own + store threads), and Root Admin (all threads).
-     */
     public function tickets(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -172,9 +150,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse($tickets);
     }
 
-    /**
-     * Create a support / direct store message conversation.
-     */
     public function createTicket(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -230,7 +205,6 @@ class CustomerDashboardController extends Controller
             : (count($attachments) === 1 ? 'Sent a photo' : 'Sent '.count($attachments).' photos');
         $actionUrl = "/help/tickets/{$ticket->id}";
 
-        // Notify recipient(s)
         if ($store && $store->user_id && $store->user_id !== $user->id) {
             UserNotification::notifyUser(
                 $store->user_id,
@@ -270,9 +244,6 @@ class CustomerDashboardController extends Controller
         return $this->createdResponse($ticket, 'Message sent successfully.');
     }
 
-    /**
-     * Find an existing conversation with a store (or Kova Support) or automatically create a new one.
-     */
     public function startConversation(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -344,9 +315,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse($ticket, 'Conversation ready.');
     }
 
-    /**
-     * View conversation thread (accessible to ticket owner, target store owner, or Root Admin).
-     */
     public function showTicket(int $id, Request $request): JsonResponse
     {
         $user = $request->user();
@@ -378,9 +346,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse($ticket);
     }
 
-    /**
-     * Reply to a conversation thread (Customer, Seller, or Root Admin).
-     */
     public function replyTicket(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -457,7 +422,6 @@ class CustomerDashboardController extends Controller
         $actionUrl = "/help/tickets/{$ticket->id}";
 
         if ($isStaffReply) {
-            // Notify the customer
             $senderLabel = ($storeId && $ticket->store_id === $storeId && $ticket->store)
                 ? $ticket->store->name
                 : 'Kova Support';
@@ -479,7 +443,6 @@ class CustomerDashboardController extends Controller
                 ]
             );
         } else {
-            // Customer replied: notify target store owner or platform admins
             if ($ticket->store && $ticket->store->user_id && $ticket->store->user_id !== $user->id) {
                 UserNotification::notifyUser(
                     $ticket->store->user_id,
@@ -518,9 +481,6 @@ class CustomerDashboardController extends Controller
         return $this->createdResponse($msg->load('user:id,name,avatar'), 'Reply sent.');
     }
 
-    /**
-     * Perform bulk chat management actions (mark_read, delete, block, unblock) on selected conversations.
-     */
     public function bulkTicketAction(Request $request, MediaService $mediaService): JsonResponse
     {
         $validated = $request->validate([
@@ -601,9 +561,6 @@ class CustomerDashboardController extends Controller
         return $this->successResponse(['affected_ids' => $affectedIds], $message);
     }
 
-    /**
-     * Mark all visible conversations and message notifications as read for the current user.
-     */
     public function markAllTicketsRead(Request $request): JsonResponse
     {
         $user = $request->user();

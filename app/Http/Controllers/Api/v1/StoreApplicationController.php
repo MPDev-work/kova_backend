@@ -34,7 +34,6 @@ class StoreApplicationController extends Controller
     {
         $user = $request->user();
 
-        // Check if user already has an active or suspended store or pending application
         if ($user->store && $user->store->isApproved()) {
             return $this->errorResponse('You already own an active store.', null, 422);
         }
@@ -86,7 +85,6 @@ class StoreApplicationController extends Controller
             'reviewed_at' => $autoApprove ? now() : null,
         ]);
 
-        // Ensure a store record exists; keep user as customer until approved!
         $store = Store::firstOrNew(['user_id' => $user->id]);
         $store->name = $validated['store_name'];
         if (empty($store->slug)) {
@@ -107,7 +105,6 @@ class StoreApplicationController extends Controller
         $store->save();
 
         if ($autoApprove) {
-            // Permanently switch customer role to store_owner (single role)
             $storeOwnerRole = Role::where('slug', 'store_owner')->first();
             if ($storeOwnerRole) {
                 if (! $user->isAdmin()) {
@@ -136,7 +133,6 @@ class StoreApplicationController extends Controller
                 Log::warning('Auto-approved store welcome email failed: '.$e->getMessage());
             }
         } else {
-            // Keep applicant strictly as a customer until Root Admin approves
             $customerRole = Role::where('slug', 'customer')->first();
             if ($customerRole) {
                 $user->roles()->syncWithoutDetaching([$customerRole->id]);

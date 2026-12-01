@@ -15,14 +15,8 @@ class SendTelegramMessageJob implements ShouldQueue
 
     public int $tries = 3;
 
-    /**
-     * @var array<int, int>
-     */
     public array $backoff = [5, 30, 120];
 
-    /**
-     * @param  array<string, mixed>|null  $replyMarkup
-     */
     public function __construct(
         public string $chatId,
         public string $message,

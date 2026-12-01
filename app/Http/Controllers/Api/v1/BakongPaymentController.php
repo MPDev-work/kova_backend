@@ -19,9 +19,6 @@ class BakongPaymentController extends Controller
         protected BakongTransactionService $transactionService
     ) {}
 
-    /**
-     * Check payment status of a Bakong transaction by bill number or MD5.
-     */
     public function checkStatus(string $billNumberOrMd5): JsonResponse
     {
         $transaction = BakongTransaction::where('bill_number', $billNumberOrMd5)
@@ -29,7 +26,6 @@ class BakongPaymentController extends Controller
             ->with(['store.bakongAccount', 'childOrder', 'parentOrder'])
             ->firstOrFail();
 
-        // If already successful, return immediately
         if ($transaction->payment_status === 'successful') {
             return $this->successResponse(
                 $this->buildSuccessPayload($transaction),
@@ -37,7 +33,6 @@ class BakongPaymentController extends Controller
             );
         }
 
-        // If already expired in DB, return awaiting-payment timeout state with 0 external Bakong API calls.
         if ($transaction->payment_status === 'expired') {
             return $this->errorResponse('Payment timed out. Your order is saved as awaiting payment.', [
                 'payment_status' => 'expired',
@@ -55,8 +50,6 @@ class BakongPaymentController extends Controller
             ], 410);
         }
 
-        // Always perform live verification against Bakong Open API BEFORE marking expired
-        // so payments completed right near the countdown timer still confirm cleanly.
         $isPastExpiry = $transaction->expires_at && now()->gt($transaction->expires_at);
         $verification = $this->verificationService->verifyTransaction($transaction, $isPastExpiry);
 
@@ -70,11 +63,9 @@ class BakongPaymentController extends Controller
             );
         }
 
-        // If still unpaid and past expiration, mark QR expired and save order as awaiting payment (pending)
         if ($transaction->expires_at && now()->gt($transaction->expires_at)) {
             $transaction->update(['payment_status' => 'expired']);
 
-            // If this was a deferred checkout session, materialize it now as Pending / Awaiting Payment
             if (! $transaction->child_order_id && $transaction->checkout_session_id) {
                 $session = CheckoutSession::find($transaction->checkout_session_id);
                 if ($session && $session->status === 'pending') {
@@ -129,12 +120,6 @@ class BakongPaymentController extends Controller
         ], 'Waiting for payment confirmation...');
     }
 
-    /**
-     * Build a structured Bakong payment receipt payload for confirmed transactions.
-     *
-     * @param  array<string, mixed>|null  $verification
-     * @return array<string, mixed>
-     */
     protected function buildSuccessPayload(BakongTransaction $transaction, ?array $verification = null): array
     {
         $raw = is_array($transaction->raw_response) ? $transaction->raw_response : [];
@@ -172,9 +157,6 @@ class BakongPaymentController extends Controller
         ];
     }
 
-    /**
-     * Webhook or callback notification endpoint from Bakong.
-     */
     public function webhook(Request $request): JsonResponse
     {
         $md5 = $request->input('md5') ?? $request->input('data.md5') ?? $request->input('hash');

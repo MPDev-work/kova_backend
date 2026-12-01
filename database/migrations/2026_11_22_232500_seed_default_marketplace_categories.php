@@ -101,6 +101,5 @@ return new class extends Migration
 
     public function down(): void
     {
-        // Keep seeded categories intact on rollback
     }
 };

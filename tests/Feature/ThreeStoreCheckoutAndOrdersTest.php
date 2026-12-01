@@ -119,7 +119,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
         $customer->roles()->attach(Role::where('slug', 'customer')->first()->id);
         Sanctum::actingAs($customer);
 
-        // Add items from all 3 stores (passing spoofed price field to prove backend ignores frontend prices)
         $this->postJson('/api/v1/cart/items', ['product_id' => $p1->id, 'quantity' => 1, 'unit_price' => 0.01])->assertStatus(200);
         $this->postJson('/api/v1/cart/items', ['product_id' => $p2->id, 'quantity' => 2, 'unit_price' => 0.01])->assertStatus(200);
         $this->postJson('/api/v1/cart/items', ['product_id' => $p3->id, 'quantity' => 1, 'unit_price' => 0.01])->assertStatus(200);
@@ -132,13 +131,12 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
                 'province' => 'Phnom Penh',
             ],
             'payment_method' => 'bakong_khqr',
-            'total_amount' => 1.00, // Frontend tamper attempt must be ignored
+            'total_amount' => 1.00,
         ])->assertStatus(201);
 
-        // 1 parent order + 3 child orders
         $parentOrder = Order::parents()->first();
         $this->assertNotNull($parentOrder);
-        $this->assertEquals(150.00, (float) $parentOrder->subtotal_amount); // 40 + 50 + 60
+        $this->assertEquals(150.00, (float) $parentOrder->subtotal_amount);
         $this->assertEquals(3.00, (float) $parentOrder->shipping_amount);
         $this->assertEquals(153.00, (float) $parentOrder->total_amount);
 
@@ -149,21 +147,18 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
         $child2 = $children->firstWhere('store_id', $store2->id);
         $child3 = $children->firstWhere('store_id', $store3->id);
 
-        $this->assertEquals(43.00, (float) $child1->total_amount); // 40 + 3 shipping
+        $this->assertEquals(43.00, (float) $child1->total_amount);
         $this->assertEquals(50.00, (float) $child2->total_amount);
         $this->assertEquals(60.00, (float) $child3->total_amount);
 
-        // Each child order has its own separate BakongTransaction
         $this->assertNotEquals($child1->bakongTransaction->bill_number, $child2->bakongTransaction->bill_number);
         $this->assertNotEquals($child2->bakongTransaction->qr_md5, $child3->bakongTransaction->qr_md5);
 
-        // Customer sees parent order + all 3 child orders
         $this->getJson('/api/v1/orders')->assertStatus(200)->assertJsonCount(1, 'data.data');
         $this->getJson("/api/v1/orders/{$parentOrder->id}")
             ->assertStatus(200)
             ->assertJsonCount(3, 'data.children');
 
-        // Mock sequential Bakong API responses for Store 1, Store 2, and Store 3 payments
         Http::fake([
             '*/v1/check_transaction_by_md5*' => Http::sequence()
                 ->push([
@@ -187,7 +182,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
                 ], 200),
         ]);
 
-        // Pay ONLY Store 1 -> parent becomes partially_paid; Store 2 & 3 remain pending
         $this->getJson("/api/v1/payments/bakong/{$child1->bakongTransaction->bill_number}/status")
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'successful')
@@ -198,11 +192,9 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
         $this->assertEquals('pending', $child3->fresh()->payment_status);
         $this->assertEquals('partially_paid', $parentOrder->fresh()->payment_status);
 
-        // Customer CANNOT cancel partially_paid parent order
         $this->postJson("/api/v1/orders/{$parentOrder->id}/cancel")
             ->assertStatus(422);
 
-        // Each store owner sees ONLY their own child order and updates status independently
         Sanctum::actingAs($owner1);
         $o1List = $this->getJson('/api/v1/store-owner/orders')->assertStatus(200);
         $this->assertCount(1, $o1List->json('data.data'));
@@ -216,7 +208,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
         $this->assertEquals('shipped', $child1->fresh()->status);
         $this->assertEquals('pending', $child2->fresh()->status);
 
-        // Soft-deleting product does NOT corrupt existing order items
         $this->deleteJson("/api/v1/store-owner/products/{$p1->id}")->assertStatus(200);
         $this->assertSoftDeleted('products', ['id' => $p1->id]);
         $this->assertDatabaseHas('order_items', [
@@ -225,7 +216,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
             'unit_price' => 40.00,
         ]);
 
-        // Pay Store 2 and Store 3 -> Parent becomes fully paid
         $this->getJson("/api/v1/payments/bakong/{$child2->bakongTransaction->bill_number}/status")->assertStatus(200);
         $this->assertEquals('partially_paid', $parentOrder->fresh()->payment_status);
 
@@ -249,7 +239,7 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
             'slug' => 't-shirt',
             'sku' => 'TS-01',
             'regular_price' => 20.00,
-            'stock_quantity' => 2, // Intentionally lower than variant stock to test non-negative protection
+            'stock_quantity' => 2,
             'status' => 'published',
         ]);
 
@@ -261,7 +251,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
             'stock_quantity' => 5,
         ]);
 
-        // Guest cart add, update, overstock rejected, update to 0 removes cleanly
         $sessionId = 'guest-session-123';
         $add = $this->withHeader('X-Session-ID', $sessionId)
             ->postJson('/api/v1/cart/items', [
@@ -272,18 +261,15 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
 
         $itemId = $add->json('data.item.id');
 
-        // Overstock rejected
         $this->withHeader('X-Session-ID', $sessionId)
             ->putJson("/api/v1/cart/items/{$itemId}", ['quantity' => 10])
             ->assertStatus(422);
 
-        // Update to 3 succeeds
         $this->withHeader('X-Session-ID', $sessionId)
             ->putJson("/api/v1/cart/items/{$itemId}", ['quantity' => 3])
             ->assertStatus(200)
             ->assertJsonPath('data.total_items', 3);
 
-        // Customer syncs guest cart
         $customer = User::factory()->create();
         $customer->roles()->attach(Role::where('slug', 'customer')->first()->id);
         Sanctum::actingAs($customer);
@@ -292,7 +278,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.total_items', 3);
 
-        // Wishlist toggle & list
         $this->postJson('/api/v1/wishlist/toggle', ['product_id' => $product->id])
             ->assertStatus(200)
             ->assertJsonPath('data.is_in_wishlist', true);
@@ -301,7 +286,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.is_in_wishlist', false);
 
-        // COD checkout with variant quantity 3 -> variant stock 5->2, product stock clamped at 0 (never negative!)
         $checkout = $this->postJson('/api/v1/checkout', [
             'shipping_address' => [
                 'full_name' => 'Guest Buyer',
@@ -315,7 +299,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
         $this->assertEquals(2, $variant->fresh()->stock_quantity);
         $this->assertGreaterThanOrEqual(0, $product->fresh()->stock_quantity);
 
-        // Customer cancels pending order -> stock restored
         $parentId = $checkout->json('data.order.id');
         $this->postJson("/api/v1/orders/{$parentId}/cancel", ['reason' => 'Changed mind'])
             ->assertStatus(200);
@@ -323,7 +306,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
         $this->assertEquals(5, $variant->fresh()->stock_quantity);
         $this->assertEquals('cancelled', Order::find($parentId)->status);
 
-        // Test cart update quantity=0 removes item cleanly with 200 and clear works
         $reAdd = $this->postJson('/api/v1/cart/items', ['product_id' => $product->id, 'variant_id' => $variant->id, 'quantity' => 1])->assertStatus(200);
         $newItemId = $reAdd->json('data.item.id');
         $this->putJson("/api/v1/cart/items/{$newItemId}", ['quantity' => 0])
@@ -370,7 +352,6 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
 
         $this->assertEquals(10, $product->fresh()->stock_quantity);
 
-        // Cannot transition cancelled order back to shipped
         $this->putJson("/api/v1/store-owner/orders/{$childId}/status", [
             'status' => 'shipped',
         ])->assertStatus(422);

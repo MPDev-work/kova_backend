@@ -83,9 +83,6 @@ class UserController extends Controller
         return $this->successResponse($user->fresh(), 'Profile updated successfully.');
     }
 
-    /**
-     * Send a 6-digit verification code to email or phone (Seller & Customer accounts only).
-     */
     public function sendVerificationCode(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -190,9 +187,6 @@ class UserController extends Controller
         ], "Verification code sent to {$target}.");
     }
 
-    /**
-     * Confirm a 6-digit verification code for email or phone (Seller & Customer accounts only).
-     */
     public function confirmVerificationCode(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -317,9 +311,6 @@ class UserController extends Controller
         return $this->successResponse(null, 'Password changed successfully.');
     }
 
-    /**
-     * Step 1: Send a 6-digit verification code to a NEW email address or phone number before updating it.
-     */
     public function sendContactChangeCode(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -435,9 +426,6 @@ class UserController extends Controller
         ], "Verification code sent to {$sentTo}.");
     }
 
-    /**
-     * Step 2: Confirm 6-digit OTP and apply the new email address or phone number.
-     */
     public function confirmContactChangeCode(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -513,9 +501,6 @@ class UserController extends Controller
             : 'Phone number updated and verified.');
     }
 
-    /**
-     * Send a 6-digit security verification code before deactivating or scheduling deletion of an account.
-     */
     public function sendSecurityActionCode(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -599,10 +584,6 @@ class UserController extends Controller
         ], "Verification code sent to {$target}.");
     }
 
-    /**
-     * Temporarily deactivate user account after verifying 6-digit OTP.
-     * Signing back in reactivates the account automatically.
-     */
     public function deactivateAccount(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -648,10 +629,6 @@ class UserController extends Controller
         return $this->successResponse(null, 'Your account has been deactivated. Sign back in anytime to reactivate it.');
     }
 
-    /**
-     * Schedule account for permanent deletion after 30 days (requires 6-digit OTP verification).
-     * If the user signs back in within 30 days, deletion is automatically cancelled.
-     */
     public function deleteAccount(Request $request): JsonResponse
     {
         $user = $request->user();

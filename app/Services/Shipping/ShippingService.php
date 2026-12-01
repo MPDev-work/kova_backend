@@ -8,9 +8,6 @@ use App\Models\Store;
 
 class ShippingService
 {
-    /**
-     * Calculate shipping fee for a store order.
-     */
     public function calculateStoreShipping(
         Store $store,
         ?int $shippingMethodId,
@@ -28,7 +25,6 @@ class ShippingService
                 ->find($shippingMethodId);
         }
 
-        // Default to first active platform shipping method (or store fallback) if not specified
         if (! $method) {
             $method = ShippingMethod::where('is_active', true)
                 ->where(function ($q) use ($store) {
@@ -57,7 +53,6 @@ class ShippingService
             ];
         }
 
-        // Check if subtotal qualifies for free shipping (only when threshold > 0)
         if (
             $method->free_shipping_threshold !== null
             && (float) $method->free_shipping_threshold > 0
@@ -73,7 +68,6 @@ class ShippingService
 
         $baseCost = (float) $method->base_cost;
 
-        // Check region-specific rate override (case-insensitive under utf8mb4_unicode_ci)
         $regionRate = ShippingRate::where('shipping_method_id', $method->id)
             ->where('province', trim($province))
             ->where('is_active', true)

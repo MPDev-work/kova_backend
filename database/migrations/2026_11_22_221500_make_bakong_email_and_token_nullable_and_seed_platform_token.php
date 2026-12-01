@@ -14,11 +14,8 @@ return new class extends Migration
             $table->longText('encrypted_token')->nullable()->change();
         });
 
-        // Ensure centralized platform Bakong settings exist in platform_settings
         $now = now();
 
-        // If any store already had an encrypted Bakong token saved, migrate it to the platform setting
-        // so existing KHQR checkout flows continue seamlessly without requiring re-entry.
         $existingStoreEncryptedToken = DB::table('bakong_accounts')
             ->whereNotNull('encrypted_token')
             ->where('encrypted_token', '!=', '')

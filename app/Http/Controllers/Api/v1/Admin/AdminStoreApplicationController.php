@@ -19,9 +19,6 @@ use Illuminate\Support\Str;
 
 class AdminStoreApplicationController extends Controller
 {
-    /**
-     * List store applications with status filtering.
-     */
     public function index(Request $request): JsonResponse
     {
         $query = StoreApplication::with(['user', 'reviewer'])
@@ -36,9 +33,6 @@ class AdminStoreApplicationController extends Controller
         return $this->successResponse($applications);
     }
 
-    /**
-     * Show single store application details.
-     */
     public function show(int $id): JsonResponse
     {
         $application = StoreApplication::with(['user', 'reviewer'])->findOrFail($id);
@@ -46,9 +40,6 @@ class AdminStoreApplicationController extends Controller
         return $this->successResponse($application);
     }
 
-    /**
-     * Approve store application.
-     */
     public function approve(int $id, Request $request): JsonResponse
     {
         $application = StoreApplication::findOrFail($id);
@@ -68,7 +59,6 @@ class AdminStoreApplicationController extends Controller
                 'reviewed_at' => now(),
             ]);
 
-            // Update or create active store
             $store = Store::firstOrNew(['user_id' => $application->user_id]);
             $store->name = $application->store_name;
             if (empty($store->slug)) {
@@ -78,7 +68,6 @@ class AdminStoreApplicationController extends Controller
                 $store->description = $application->store_description;
             }
             $store->status = 'approved';
-            // Keep verified badge separate from store approval so Root Admin grants verification explicitly
             if (! $store->exists) {
                 $store->is_verified = false;
             }
@@ -100,7 +89,6 @@ class AdminStoreApplicationController extends Controller
             $store->save();
             $approvedStore = $store;
 
-            // Permanently switch user account from customer to store_owner (single role)
             $storeOwnerRole = Role::where('slug', 'store_owner')->first();
             if ($storeOwnerRole) {
                 $targetUser = $application->user;
@@ -130,7 +118,6 @@ class AdminStoreApplicationController extends Controller
             AuditLog::log('store_application_approved', StoreApplication::class, $application->id, $store->id, null, ['status' => 'approved'], $admin->id);
         });
 
-        // Send welcome email with "Visit Your Store" button
         $sellerUser = $application->user;
         if ($sellerUser && $approvedStore) {
             try {
@@ -150,10 +137,6 @@ class AdminStoreApplicationController extends Controller
         return $this->successResponse($application->fresh(), 'Store application approved. Welcome email sent and store is now active.');
     }
 
-    /**
-     * Reject store application: alert applicant via in-app notification & email,
-     * and remove the rejected application & pending store records so no rejected records remain.
-     */
     public function reject(int $id, Request $request): JsonResponse
     {
         $request->validate([
@@ -175,7 +158,6 @@ class AdminStoreApplicationController extends Controller
         $reason = (string) $request->input('rejection_reason');
 
         DB::transaction(function () use ($application, $applicantUser, $applicantUserId, $applicationId, $storeName, $reason, $admin) {
-            // Ensure rejected applicant remains a customer (not store_owner)
             if ($applicantUser) {
                 $storeOwnerRole = Role::where('slug', 'store_owner')->first();
                 if ($storeOwnerRole) {
@@ -209,7 +191,6 @@ class AdminStoreApplicationController extends Controller
                 $admin->id
             );
 
-            // Permanently remove any unapproved store record and the rejected application record
             Store::withTrashed()
                 ->where('user_id', $applicantUserId)
                 ->where('status', '!=', 'approved')
@@ -218,7 +199,6 @@ class AdminStoreApplicationController extends Controller
             $application->delete();
         });
 
-        // Send rejection notification email to the applicant
         if ($applicantUser) {
             try {
                 $mail = Mail::to($applicantUser->email);

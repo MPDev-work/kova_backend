@@ -15,9 +15,6 @@ class AdminCategoryController extends Controller
     public function __construct(
         protected MediaService $mediaService
     ) {}
-    /**
-     * List all global categories.
-     */
     public function index(Request $request): JsonResponse
     {
         $categories = Category::whereNull('store_id')
@@ -29,9 +26,6 @@ class AdminCategoryController extends Controller
         return $this->successResponse($categories);
     }
 
-    /**
-     * Create global category.
-     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -61,9 +55,6 @@ class AdminCategoryController extends Controller
         return $this->createdResponse($category, 'Category created successfully.');
     }
 
-    /**
-     * Update global category.
-     */
     public function update(int $id, Request $request): JsonResponse
     {
         $category = Category::findOrFail($id);
@@ -98,9 +89,6 @@ class AdminCategoryController extends Controller
         return $this->successResponse($category, 'Category updated successfully.');
     }
 
-    /**
-     * Delete category and clean up its cloud image.
-     */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $category = Category::findOrFail($id);

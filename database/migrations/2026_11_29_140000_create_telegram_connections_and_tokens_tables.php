@@ -15,7 +15,7 @@ return new class extends Migration
             $table->string('telegram_user_id', 64)->nullable();
             $table->string('telegram_username', 100)->nullable();
             $table->string('telegram_first_name', 150)->nullable();
-            $table->string('role_scope', 20)->default('seller'); // admin | seller
+            $table->string('role_scope', 20)->default('seller');
             $table->boolean('is_active')->default(true);
             $table->timestamp('connected_at')->nullable();
             $table->timestamp('disconnected_at')->nullable();

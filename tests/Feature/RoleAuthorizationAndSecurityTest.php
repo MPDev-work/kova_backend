@@ -52,7 +52,6 @@ class RoleAuthorizationAndSecurityTest extends TestCase
     {
         $category = Category::create(['name' => 'Electronics', 'slug' => 'electronics']);
 
-        // Store A
         $ownerA = User::factory()->create();
         $ownerA->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
         $storeA = Store::create([
@@ -148,7 +147,6 @@ class RoleAuthorizationAndSecurityTest extends TestCase
             'folder' => 'kova/products',
         ]);
 
-        // Store B
         $ownerB = User::factory()->create();
         $ownerB->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
         $storeB = Store::create([
@@ -160,13 +158,10 @@ class RoleAuthorizationAndSecurityTest extends TestCase
 
         Sanctum::actingAs($ownerB);
 
-        // Cannot access admin
         $this->getJson('/api/v1/admin/dashboard')->assertStatus(403);
 
-        // TenantIsolationMiddleware blocks explicit store_id spoofing
         $this->getJson("/api/v1/store-owner/products?store_id={$storeA->id}")->assertStatus(403);
 
-        // IDOR checks across products, inventory, orders, shipping, promotions, media, bakong, reports
         $this->getJson("/api/v1/store-owner/products/{$productA->id}")->assertStatus(404);
         $this->putJson("/api/v1/store-owner/products/{$productA->id}", ['name' => 'Hacked'])->assertStatus(404);
         $this->deleteJson("/api/v1/store-owner/products/{$productA->id}")->assertStatus(404);
@@ -186,15 +181,12 @@ class RoleAuthorizationAndSecurityTest extends TestCase
         $this->putJson("/api/v1/store-owner/promotions/{$promoA->id}", ['name' => 'Hacked'])->assertStatus(404);
         $this->deleteJson("/api/v1/store-owner/promotions/{$promoA->id}")->assertStatus(404);
 
-        // Store B sees 0 of Store A's Bakong transactions
         $txResp = $this->getJson('/api/v1/store-owner/bakong/transactions')->assertStatus(200);
         $this->assertCount(0, $txResp->json('data.transactions.data'));
 
-        // Store B cannot see Store A's sales via reports?store_id=A
         $reportResp = $this->getJson("/api/v1/reports/sales?store_id={$storeA->id}")->assertStatus(200);
         $this->assertEquals(0.0, (float) $reportResp->json('data.summary.total_gross_sales'));
 
-        // Store B cannot upload media to Store A or delete Store A's media
         $this->postJson('/api/v1/media/upload', [
             'file' => UploadedFile::fake()->create('pic.jpg', 50, 'image/jpeg'),
             'folder' => 'products',
@@ -287,7 +279,6 @@ class RoleAuthorizationAndSecurityTest extends TestCase
 
         Sanctum::actingAs($owner);
 
-        // Attempt to tamper with commission_rate, is_verified, status via store profile update
         $this->putJson('/api/v1/store-owner/profile', [
             'description' => 'Updated bio',
             'commission_rate' => 0.00,
@@ -300,7 +291,6 @@ class RoleAuthorizationAndSecurityTest extends TestCase
         $this->assertFalse($store->is_verified);
         $this->assertEquals('approved', $store->status);
 
-        // 404 must NOT leak App\Models\Product class name
         $notFound = $this->getJson('/api/v1/products/999999')->assertStatus(404);
         $notFound->assertJson([
             'success' => false,
@@ -308,7 +298,6 @@ class RoleAuthorizationAndSecurityTest extends TestCase
         ]);
         $this->assertStringNotContainsString('App\\Models', $notFound->getContent());
 
-        // 405 Method Not Allowed must follow standardized error structure
         $this->deleteJson('/api/v1/settings')
             ->assertStatus(405)
             ->assertJson([

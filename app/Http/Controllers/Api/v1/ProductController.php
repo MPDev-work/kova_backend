@@ -9,9 +9,6 @@ use Illuminate\Http\Request;
 
 class ProductController extends Controller
 {
-    /**
-     * Search, filter, and paginate products.
-     */
     public function index(Request $request): JsonResponse
     {
         $query = Product::published()
@@ -26,7 +23,6 @@ class ProductController extends Controller
             ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
             ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating');
 
-        // Search by keyword
         if ($request->filled('search')) {
             $search = $request->input('search');
             $query->where(function ($q) use ($search) {
@@ -36,7 +32,6 @@ class ProductController extends Controller
             });
         }
 
-        // Category filter (by ID or slug, includes subcategories)
         if ($request->filled('category_id')) {
             $catId = $request->input('category_id');
             $query->where(function ($q) use ($catId) {
@@ -48,7 +43,6 @@ class ProductController extends Controller
             $query->whereHas('category', fn ($q) => $q->where('slug', $catSlug)->orWhere('name', $catSlug));
         }
 
-        // Store filter
         if ($request->filled('store_id')) {
             $query->where('store_id', $request->input('store_id'));
         } elseif ($request->filled('store')) {
@@ -56,24 +50,20 @@ class ProductController extends Controller
             $query->whereHas('store', fn ($q) => $q->where('slug', $storeSlug));
         }
 
-        // Discounted / Promotion products
         if ($request->boolean('has_discount')) {
             $query->whereNotNull('discount_price')
                 ->where('discount_price', '>', 0)
                 ->whereColumn('discount_price', '<', 'regular_price');
         }
 
-        // Verified stores only
         if ($request->boolean('verified_only')) {
             $query->whereHas('store', fn ($q) => $q->where('is_verified', true));
         }
 
-        // Featured only
         if ($request->boolean('featured')) {
             $query->where('is_featured', true);
         }
 
-        // Free delivery only (product-level free_shipping OR platform/store free/threshold delivery)
         if ($request->boolean('free_shipping')) {
             $globalFree = \App\Models\ShippingMethod::whereNull('store_id')
                 ->where('is_active', true)
@@ -106,12 +96,10 @@ class ProductController extends Controller
             }
         }
 
-        // In-stock only
         if ($request->boolean('in_stock')) {
             $query->where('stock_quantity', '>', 0);
         }
 
-        // Price range
         if ($request->filled('min_price')) {
             $query->where('regular_price', '>=', (float) $request->input('min_price'));
         }
@@ -119,7 +107,6 @@ class ProductController extends Controller
             $query->where('regular_price', '<=', (float) $request->input('max_price'));
         }
 
-        // Sorting
         $sort = $request->input('sort', 'newest');
         match ($sort) {
             'price_low_to_high' => $query->orderBy('regular_price', 'asc'),
@@ -134,9 +121,6 @@ class ProductController extends Controller
         return $this->successResponse($products);
     }
 
-    /**
-     * Show single product details.
-     */
     public function show(string $slugOrId): JsonResponse
     {
         $query = Product::query();
@@ -163,9 +147,6 @@ class ProductController extends Controller
         return $this->successResponse($product);
     }
 
-    /**
-     * Get related products from same category or store.
-     */
     public function related(int $id, Request $request): JsonResponse
     {
         $product = Product::published()

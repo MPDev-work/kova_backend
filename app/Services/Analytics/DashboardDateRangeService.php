@@ -9,21 +9,6 @@ use Illuminate\Http\Request;
 
 class DashboardDateRangeService
 {
-    /**
-     * Resolve date range bounds from request query parameters.
-     *
-     * Supported ranges: today, 7d, 30d, ytd, all, custom (with start_date & end_date).
-     *
-     * @return array{
-     *     key: string,
-     *     from: ?Carbon,
-     *     to: ?Carbon,
-     *     start_date: ?string,
-     *     end_date: ?string,
-     *     label: string,
-     *     is_filtered: bool
-     * }
-     */
     public function resolve(Request $request, string $default = 'all'): array
     {
         $validated = $request->validate([
@@ -62,7 +47,6 @@ class DashboardDateRangeService
                 ];
             }
 
-            // Fallback if custom was requested without dates
             $range = '30d';
         }
 
@@ -115,9 +99,6 @@ class DashboardDateRangeService
         };
     }
 
-    /**
-     * Apply optional date range bounds to an Eloquent or Query builder.
-     */
     public function apply(Builder|QueryBuilder $query, ?Carbon $from, ?Carbon $to, string $column = 'created_at'): Builder|QueryBuilder
     {
         if ($from && $to) {
@@ -131,11 +112,6 @@ class DashboardDateRangeService
         return $query;
     }
 
-    /**
-     * Build evenly distributed trend buckets spanning the resolved date range.
-     *
-     * @return array<int, array{label: string, start: Carbon, end: Carbon, primary: float, secondary: float}>
-     */
     public function buildBuckets(?Carbon $from, ?Carbon $to, ?Carbon $earliestAt = null): array
     {
         $now = Carbon::now();
@@ -152,7 +128,6 @@ class DashboardDateRangeService
         $buckets = [];
 
         if ($totalDays <= 1) {
-            // Single-day view: 6 four-hour buckets across the day
             $dayStart = $start->copy()->startOfDay();
             for ($i = 0; $i < 6; $i++) {
                 $bStart = $dayStart->copy()->addHours($i * 4);
@@ -173,7 +148,6 @@ class DashboardDateRangeService
         }
 
         if ($totalDays <= 10) {
-            // Short multi-day range: exact 1 bucket per calendar day
             $cursor = $start->copy()->startOfDay();
             for ($i = 0; $i < $totalDays; $i++) {
                 $bStart = $cursor->copy()->startOfDay();
@@ -191,7 +165,6 @@ class DashboardDateRangeService
             return $buckets;
         }
 
-        // Longer range: 8 evenly spaced buckets
         $bucketCount = 8;
         $totalSeconds = max(1, $end->timestamp - $start->timestamp);
         $stepSeconds = $totalSeconds / $bucketCount;
@@ -219,11 +192,6 @@ class DashboardDateRangeService
         return $buckets;
     }
 
-    /**
-     * Add a timestamped record's values into the matching bucket.
-     *
-     * @param  array<int, array{label: string, start: Carbon, end: Carbon, primary: float, secondary: float}>  $buckets
-     */
     public function addToBuckets(array &$buckets, Carbon $timestamp, float $primaryDelta, float $secondaryDelta = 0.0): void
     {
         $ts = $timestamp->timestamp;
@@ -236,12 +204,6 @@ class DashboardDateRangeService
         }
     }
 
-    /**
-     * Format buckets for JSON API response.
-     *
-     * @param  array<int, array{label: string, start: Carbon, end: Carbon, primary: float, secondary: float}>  $buckets
-     * @return array<int, array{label: string, primary: float, secondary: float}>
-     */
     public function formatBuckets(array $buckets): array
     {
         return array_map(fn (array $b) => [

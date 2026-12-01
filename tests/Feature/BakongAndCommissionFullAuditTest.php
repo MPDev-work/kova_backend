@@ -54,7 +54,6 @@ class BakongAndCommissionFullAuditTest extends TestCase
 
         Sanctum::actingAs($owner);
 
-        // Invalid account ID (no @bankcode) rejected
         $this->postJson('/api/v1/store-owner/bakong/connect', [
             'bakong_account_id' => 'invalid_account_without_at',
             'registered_email' => 'coffee@khmer.com',
@@ -62,7 +61,6 @@ class BakongAndCommissionFullAuditTest extends TestCase
             'merchant_name' => 'Khmer Coffee',
         ])->assertStatus(422);
 
-        // Short token rejected
         $this->postJson('/api/v1/store-owner/bakong/connect', [
             'bakong_account_id' => 'khmercoffee@aclb',
             'registered_email' => 'coffee@khmer.com',
@@ -70,7 +68,6 @@ class BakongAndCommissionFullAuditTest extends TestCase
             'merchant_name' => 'Khmer Coffee',
         ])->assertStatus(422);
 
-        // Valid connect
         $this->postJson('/api/v1/store-owner/bakong/connect', [
             'bakong_account_id' => 'khmercoffee@aclb',
             'registered_email' => 'coffee@khmer.com',
@@ -79,12 +76,10 @@ class BakongAndCommissionFullAuditTest extends TestCase
             'merchant_city' => 'Phnom Penh',
         ])->assertStatus(200);
 
-        // Status never leaks encrypted_token
         $status = $this->getJson('/api/v1/store-owner/bakong/status')->assertStatus(200);
         $this->assertStringNotContainsString('VALID_SECRET_TOKEN_123456', $status->getContent());
         $this->assertStringNotContainsString('encrypted_token', $status->getContent());
 
-        // Mock SIT health check & token renewal
         Http::fake([
             'https://sit-api-bakong.nbc.gov.kh/v1/check_bakong_account' => Http::response([
                 'responseCode' => 0,
@@ -110,7 +105,6 @@ class BakongAndCommissionFullAuditTest extends TestCase
 
         $this->assertEquals('NEW_RENEWED_TOKEN_987654321', $store->bakongAccount->fresh()->getDecryptedToken());
 
-        // Toggle & Disconnect
         $this->postJson('/api/v1/store-owner/bakong/toggle', ['enabled' => false])
             ->assertStatus(200)
             ->assertJsonPath('data.is_enabled', false);
@@ -257,8 +251,6 @@ class BakongAndCommissionFullAuditTest extends TestCase
             'expires_at' => now()->addMinutes(10),
         ]);
 
-        // Configure sequential Bakong Open API responses:
-        // 1) Amount mismatch, 2) Destination account mismatch, 3) HTTP 401 unauthorized, 4) Valid success
         Http::fake([
             '*/v1/check_transaction_by_md5*' => Http::sequence()
                 ->push([
@@ -276,32 +268,26 @@ class BakongAndCommissionFullAuditTest extends TestCase
                 ], 200),
         ]);
 
-        // 1. Amount mismatch -> remains pending
         $this->getJson('/api/v1/payments/bakong/BILL-SEC-01/status')
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'pending');
         $this->assertEquals('pending', $child->fresh()->payment_status);
 
-        // 2. Destination account mismatch -> remains pending
         $this->getJson('/api/v1/payments/bakong/BILL-SEC-01/status')
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'pending');
 
-        // 3. HTTP 401 -> marks account expired, order remains pending
         $this->getJson('/api/v1/payments/bakong/BILL-SEC-01/status')
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'pending');
         $this->assertEquals('expired', $account->fresh()->connection_status);
 
-        // Restore connection status and test valid webhook + repeated status checks (strict idempotency)
         $account->update(['connection_status' => 'connected']);
 
-        // Webhook call verifies via Bakong Open API
         $this->postJson('/api/v1/payments/bakong/webhook', ['md5' => $tx->qr_md5])
             ->assertStatus(200)
             ->assertJsonPath('success', true);
 
-        // Repeated status check and job run must NOT duplicate financial records
         $this->getJson('/api/v1/payments/bakong/BILL-SEC-01/status')->assertStatus(200);
         (new VerifyBakongPaymentJob($tx->fresh()))->handle(
             app(BakongVerificationService::class),
@@ -312,7 +298,6 @@ class BakongAndCommissionFullAuditTest extends TestCase
         $this->assertEquals(1, Commission::where('child_order_id', $child->id)->count());
         $this->assertEquals(2, FinancialTransaction::where('store_id', $store->id)->count());
 
-        // 4. Expired transaction returns 410
         $expiredTx = BakongTransaction::create([
             'store_id' => $store->id,
             'parent_order_id' => $parent->id,
@@ -344,7 +329,6 @@ class BakongAndCommissionFullAuditTest extends TestCase
             'commission_rate' => 15.00,
         ]);
 
-        // Store with NO override -> inherits category 15%
         $store = Store::create([
             'user_id' => $owner->id,
             'name' => 'Gem Store',
@@ -398,26 +382,21 @@ class BakongAndCommissionFullAuditTest extends TestCase
             'total' => 33.33,
         ]);
 
-        // 33.33 * 15% = 4.9995 -> rounds to 5.00; net = 28.33
         $commission = app(CommissionService::class)->processCommissionForChildOrder($child);
         $this->assertEquals('15.00', $commission->commission_rate);
         $this->assertEquals('5.00', $commission->commission_amount);
         $this->assertEquals('28.33', $commission->net_store_amount);
 
-        // Running balance_after must equal 28.33
         $lastTx = FinancialTransaction::where('store_id', $store->id)->latest('id')->first();
         $this->assertEquals('28.33', $lastTx->balance_after);
 
-        // Store payout request: > 28.33 rejected (422), 20.00 succeeds
         Sanctum::actingAs($owner);
         $this->postJson('/api/v1/store-owner/payouts', ['amount' => 50.00])->assertStatus(422);
         $this->postJson('/api/v1/store-owner/payouts', ['amount' => 20.00])->assertStatus(201);
         $this->getJson('/api/v1/store-owner/payouts')->assertStatus(200)->assertJsonCount(1, 'data.data');
 
-        // Running balance after $20 payout is 8.33
         $this->assertEquals('8.33', app(CommissionService::class)->getStoreLedgerBalance($store->id));
 
-        // Partial refund via Admin Dispute resolution updates ledger cleanly
         $refund = Refund::create([
             'store_id' => $store->id,
             'parent_order_id' => $parent->id,

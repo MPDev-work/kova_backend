@@ -10,9 +10,6 @@ use Illuminate\Http\Request;
 
 class AdminStoreController extends Controller
 {
-    /**
-     * List all stores with filters.
-     */
     public function index(Request $request): JsonResponse
     {
         $query = Store::with(['owner:id,name,email,phone', 'bakongAccount'])
@@ -37,9 +34,6 @@ class AdminStoreController extends Controller
         return $this->successResponse($stores);
     }
 
-    /**
-     * View store details.
-     */
     public function show(int $id): JsonResponse
     {
         $store = Store::with(['owner', 'bakongAccount', 'paymentConfiguration'])
@@ -49,9 +43,6 @@ class AdminStoreController extends Controller
         return $this->successResponse($store);
     }
 
-    /**
-     * Suspend or unsuspend store.
-     */
     public function toggleSuspension(int $id, Request $request): JsonResponse
     {
         $request->validate([
@@ -72,9 +63,6 @@ class AdminStoreController extends Controller
         return $this->successResponse($store, "Store status updated to {$store->status}.");
     }
 
-    /**
-     * Update store specific commission percentage.
-     */
     public function updateCommission(int $id, Request $request): JsonResponse
     {
         $request->validate([
@@ -90,9 +78,6 @@ class AdminStoreController extends Controller
         return $this->successResponse($store, 'Store commission rate updated.');
     }
 
-    /**
-     * Toggle store verified badge.
-     */
     public function toggleVerification(int $id, Request $request): JsonResponse
     {
         $store = Store::findOrFail($id);

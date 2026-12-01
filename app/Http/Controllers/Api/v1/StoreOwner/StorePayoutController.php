@@ -21,9 +21,6 @@ class StorePayoutController extends Controller
         protected CommissionService $commissionService
     ) {}
 
-    /**
-     * List payouts for this store.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -34,9 +31,6 @@ class StorePayoutController extends Controller
         return $this->successResponse($payouts);
     }
 
-    /**
-     * Request a new payout (serialized with store row lock to prevent double-withdrawal).
-     */
     public function requestPayout(Request $request): JsonResponse
     {
         $validated = $request->validate([

@@ -14,11 +14,6 @@ class CheckoutController extends Controller
         protected OrderService $orderService
     ) {}
 
-    /**
-     * Process checkout for the authenticated customer.
-     * - For Bakong KHQR: creates a lightweight CheckoutSession + KHQR without creating an Order row or clearing cart until payment succeeds (or times out).
-     * - For COD: creates the Order immediately.
-     */
     public function checkout(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -35,7 +30,7 @@ class CheckoutController extends Controller
             'payment_method' => ['required', 'string', 'in:bakong_khqr,cod'],
             'coupon_code' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:500'],
-            'shipping_methods' => ['nullable', 'array'], // [store_id => method_id]
+            'shipping_methods' => ['nullable', 'array'],
             'cart_item_ids' => ['nullable', 'array'],
             'cart_item_ids.*' => ['integer', 'min:1'],
             'buy_now_item' => ['nullable', 'array'],
@@ -151,9 +146,6 @@ class CheckoutController extends Controller
         ], 'Checkout completed successfully. Orders created.');
     }
 
-    /**
-     * Cancel an uncommitted KHQR checkout session cleanly (no Order created).
-     */
     public function cancelSession(string $token, Request $request): JsonResponse
     {
         $user = $request->user();

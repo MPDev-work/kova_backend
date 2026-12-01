@@ -10,9 +10,6 @@ use Illuminate\Support\Carbon;
 
 class StorePromotionController extends Controller
 {
-    /**
-     * List promotions created by this store.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -23,9 +20,6 @@ class StorePromotionController extends Controller
         return $this->successResponse($promotions);
     }
 
-    /**
-     * Create a new store promotion.
-     */
     public function store(Request $request): JsonResponse
     {
         $request->merge([
@@ -78,9 +72,6 @@ class StorePromotionController extends Controller
         return $this->createdResponse($promotion, 'Promotion created successfully.');
     }
 
-    /**
-     * Update promotion.
-     */
     public function update(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -133,9 +124,6 @@ class StorePromotionController extends Controller
         return $this->successResponse($promotion, 'Promotion updated successfully.');
     }
 
-    /**
-     * Delete promotion.
-     */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;

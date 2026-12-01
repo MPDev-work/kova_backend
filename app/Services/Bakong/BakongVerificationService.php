@@ -15,13 +15,8 @@ class BakongVerificationService
         protected BakongService $bakongService
     ) {}
 
-    /**
-     * Check and verify transaction by MD5 hash with Bakong Open API.
-     * Uses DB-first lookup + per-transaction cooldown to protect daily Bakong API quota.
-     */
     public function verifyTransaction(BakongTransaction $transaction, bool $force = false): ?array
     {
-        // Always serve verified result directly from database without calling Bakong API again
         if ($transaction->payment_status === 'successful') {
             return [
                 'verified' => true,
@@ -32,7 +27,6 @@ class BakongVerificationService
             ];
         }
 
-        // Server-side cooldown prevents duplicate/rapid polling from burning the daily Bakong API quota
         $cooldownKey = "bakong_verify_cooldown_{$transaction->id}";
         if (! $force && Cache::has($cooldownKey)) {
             return null;
@@ -76,7 +70,6 @@ class BakongVerificationService
                         'md5' => $transaction->qr_md5,
                     ]);
 
-                // Handle rate limit gracefully without touching stored token or connection status
                 if ($response->status() === 429) {
                     Log::warning('Bakong Open API rate limit reached; keeping stored token intact.', [
                         'store_id' => $transaction->store_id,
@@ -97,7 +90,6 @@ class BakongVerificationService
                     continue;
                 }
 
-                // Token was accepted by Bakong API — ensure connection status stays 'connected'
                 if ($bakongAccount->connection_status !== 'connected') {
                     $bakongAccount->update([
                         'connection_status' => 'connected',
@@ -105,11 +97,9 @@ class BakongVerificationService
                     ]);
                 }
 
-                // Official Bakong response: responseCode === 0 indicates successful transaction
                 if (isset($result['responseCode']) && (int) $result['responseCode'] === 0 && ! empty($result['data'])) {
                     $data = $result['data'];
 
-                    // Verify destination merchant account matches store's Bakong account when provided
                     if (
                         ! empty($data['toAccountId'])
                         && strtolower((string) $data['toAccountId']) !== strtolower((string) $bakongAccount->bakong_account_id)
@@ -123,13 +113,11 @@ class BakongVerificationService
                         return null;
                     }
 
-                    // Validate transaction amount and currency
                     $paidAmount = isset($data['amount']) ? (float) $data['amount'] : 0.0;
                     $expectedAmount = (float) $transaction->amount;
                     $paidCurrency = strtoupper((string) ($data['currency'] ?? ''));
                     $expectedCurrency = strtoupper((string) $transaction->currency);
 
-                    // Allow 0.01 precision tolerance for float comparison
                     if (abs($paidAmount - $expectedAmount) > 0.01) {
                         Log::warning('Bakong verification mismatch: Amount mismatch', [
                             'transaction_id' => $transaction->id,
@@ -161,7 +149,6 @@ class BakongVerificationService
                     ];
                 }
 
-                // Valid Bakong API response (e.g. transaction not found yet) — stop trying fallback
                 return null;
             } catch (\Throwable $e) {
                 Log::error('Bakong verify transaction exception: '.$e->getMessage(), [

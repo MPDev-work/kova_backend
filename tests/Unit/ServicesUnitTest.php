@@ -28,7 +28,6 @@ class ServicesUnitTest extends TestCase
 
         $service = app(ShippingService::class);
 
-        // 1. Free calculation_type always yields $0 even if base_cost > 0
         $freeMethod = ShippingMethod::create([
             'store_id' => $store->id,
             'name' => 'Always Free',
@@ -39,7 +38,6 @@ class ServicesUnitTest extends TestCase
         $resFree = $service->calculateStoreShipping($store, $freeMethod->id, 'Phnom Penh', 20.00, 3.0);
         $this->assertEquals(0.00, $resFree['shipping_fee']);
 
-        // 2. Weight-based with province override & free threshold
         $weightMethod = ShippingMethod::create([
             'store_id' => $store->id,
             'name' => 'Weight Express',
@@ -56,15 +54,12 @@ class ServicesUnitTest extends TestCase
             'is_active' => true,
         ]);
 
-        // Default province: 2.50 + (2kg * 1.50) = 5.50
         $resPP = $service->calculateStoreShipping($store, $weightMethod->id, 'Phnom Penh', 50.00, 2.0);
         $this->assertEquals(5.50, $resPP['shipping_fee']);
 
-        // Region override (Kampot): 4.00 + (2kg * 1.50) = 7.00
         $resKampot = $service->calculateStoreShipping($store, $weightMethod->id, 'Kampot', 50.00, 2.0);
         $this->assertEquals(7.00, $resKampot['shipping_fee']);
 
-        // Free shipping threshold (>= $100)
         $resThreshold = $service->calculateStoreShipping($store, $weightMethod->id, 'Kampot', 120.00, 2.0);
         $this->assertEquals(0.00, $resThreshold['shipping_fee']);
     }

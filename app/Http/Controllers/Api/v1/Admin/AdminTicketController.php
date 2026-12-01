@@ -13,9 +13,6 @@ use Illuminate\Support\Str;
 
 class AdminTicketController extends Controller
 {
-    /**
-     * List platform support tickets addressed to Kova Support (strictly excluding private customer-seller chats).
-     */
     public function index(Request $request): JsonResponse
     {
         $hasContent = function ($q) {
@@ -78,9 +75,6 @@ class AdminTicketController extends Controller
         ]);
     }
 
-    /**
-     * Show single platform support ticket thread for Root Admin.
-     */
     public function show(int $id, Request $request): JsonResponse
     {
         $ticket = SupportTicket::whereNull('store_id')
@@ -97,9 +91,6 @@ class AdminTicketController extends Controller
         return $this->successResponse($ticket);
     }
 
-    /**
-     * Reply to a customer platform support ticket as Root Admin.
-     */
     public function reply(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -181,9 +172,6 @@ class AdminTicketController extends Controller
         ], 'Reply sent to customer.');
     }
 
-    /**
-     * Update platform ticket status (open, in_progress, resolved, closed).
-     */
     public function updateStatus(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -203,9 +191,6 @@ class AdminTicketController extends Controller
         return $this->successResponse($ticket, 'Ticket status updated.');
     }
 
-    /**
-     * Perform bulk chat management actions (mark_read, delete, block, unblock) on platform support tickets.
-     */
     public function bulkAction(Request $request, MediaService $mediaService): JsonResponse
     {
         $validated = $request->validate([
@@ -267,9 +252,6 @@ class AdminTicketController extends Controller
         return $this->successResponse(['affected_ids' => $affectedIds], $message);
     }
 
-    /**
-     * Mark all platform support conversations and message notifications as read.
-     */
     public function markAllRead(Request $request): JsonResponse
     {
         $user = $request->user();

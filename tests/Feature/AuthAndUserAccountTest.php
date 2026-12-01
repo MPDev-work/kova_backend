@@ -70,7 +70,6 @@ class AuthAndUserAccountTest extends TestCase
         $user->roles()->attach(Role::where('slug', 'customer')->first()->id);
         $token = $user->createToken('test')->plainTextToken;
 
-        // Suspend after token creation
         $user->update(['status' => 'suspended']);
 
         $this->withHeader('Authorization', 'Bearer '.$token)
@@ -93,7 +92,6 @@ class AuthAndUserAccountTest extends TestCase
     {
         $admin = User::where('email', 'admin@kovaglobal.com')->first();
 
-        // Attempting raw email/google_id spoofing without a token must fail validation (422)
         $this->postJson('/api/v1/auth/google', [
             'email' => $admin->email,
             'name' => 'Attacker',
@@ -101,7 +99,6 @@ class AuthAndUserAccountTest extends TestCase
         ])->assertStatus(422)
             ->assertJsonPath('success', false);
 
-        // Invalid Google token must return 401
         $provider = Mockery::mock('Laravel\Socialite\Two\GoogleProvider');
         $provider->shouldReceive('stateless')->andReturnSelf();
         $provider->shouldReceive('userFromToken')->with('invalid-google-token')->andThrow(new \RuntimeException('Invalid token'));
@@ -139,7 +136,6 @@ class AuthAndUserAccountTest extends TestCase
             'google_id' => 'google-uid-999',
         ]);
 
-        // Suspend user and verify subsequent Google login is blocked (403)
         User::where('email', 'googleuser@example.com')->update(['status' => 'suspended']);
 
         $this->postJson('/api/v1/auth/google', [
@@ -158,13 +154,11 @@ class AuthAndUserAccountTest extends TestCase
         ]);
         $oldToken = $user->createToken('old-device')->plainTextToken;
 
-        // Forgot password
         $this->postJson('/api/v1/auth/forgot-password', [
             'email' => $user->email,
         ])->assertStatus(200)
             ->assertJsonPath('success', true);
 
-        // Create reset token and reset password
         $resetToken = Password::broker()->createToken($user);
         $this->postJson('/api/v1/auth/reset-password', [
             'token' => $resetToken,
@@ -174,12 +168,10 @@ class AuthAndUserAccountTest extends TestCase
         ])->assertStatus(200)
             ->assertJsonPath('success', true);
 
-        // Old tokens must be revoked
         $this->assertDatabaseMissing('personal_access_tokens', [
             'tokenable_id' => $user->id,
         ]);
 
-        // Login with new password succeeds
         $login = $this->postJson('/api/v1/auth/login', [
             'email' => $user->email,
             'password' => 'NewPassword@456',
@@ -187,12 +179,10 @@ class AuthAndUserAccountTest extends TestCase
 
         $newToken = $login->json('data.token');
 
-        // Resend email verification
         $this->withHeader('Authorization', 'Bearer '.$newToken)
             ->postJson('/api/v1/auth/email/verification-notification')
             ->assertStatus(200);
 
-        // Verify email via signed URL
         $signedUrl = URL::temporarySignedRoute(
             'verification.verify',
             now()->addMinutes(30),
@@ -218,19 +208,16 @@ class AuthAndUserAccountTest extends TestCase
 
         Sanctum::actingAs($user);
 
-        // Get profile
         $this->getJson('/api/v1/users/profile')
             ->assertStatus(200)
             ->assertJsonPath('data.name', 'Original Name');
 
-        // Update profile
         $this->putJson('/api/v1/users/profile', [
             'name' => 'Updated Name',
             'phone' => '012999111',
         ])->assertStatus(200)
             ->assertJsonPath('data.name', 'Updated Name');
 
-        // Upload avatar
         $avatar = UploadedFile::fake()->create('avatar.jpg', 100, 'image/jpeg');
         $this->postJson('/api/v1/users/avatar', [
             'avatar' => $avatar,
@@ -238,14 +225,12 @@ class AuthAndUserAccountTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonStructure(['data' => ['avatar_url', 'media']]);
 
-        // Change password with wrong current password -> 422
         $this->postJson('/api/v1/users/change-password', [
             'current_password' => 'WrongPass@123',
             'password' => 'NewPass@456',
             'password_confirmation' => 'NewPass@456',
         ])->assertStatus(422);
 
-        // Change password with correct current password -> 200
         $this->postJson('/api/v1/users/change-password', [
             'current_password' => 'CurrentPass@123',
             'password' => 'NewPass@456',
@@ -254,7 +239,6 @@ class AuthAndUserAccountTest extends TestCase
 
         $this->assertTrue(Hash::check('NewPass@456', $user->fresh()->password));
 
-        // Delete account
         $this->deleteJson('/api/v1/users/delete-account')
             ->assertStatus(200);
 

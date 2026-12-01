@@ -9,9 +9,6 @@ use Illuminate\Http\Request;
 
 class StoreController extends Controller
 {
-    /**
-     * Public list of approved stores with pagination and search.
-     */
     public function index(Request $request): JsonResponse
     {
         $query = Store::where('status', 'approved');
@@ -52,9 +49,6 @@ class StoreController extends Controller
         return $this->successResponse($stores);
     }
 
-    /**
-     * Public store profile by slug or ID.
-     */
     public function show(Request $request, string $slugOrId): JsonResponse
     {
         $store = Store::where('status', 'approved')
@@ -76,9 +70,6 @@ class StoreController extends Controller
         return $this->successResponse($store);
     }
 
-    /**
-     * Public products of a specific store.
-     */
     public function products(string $slugOrId, Request $request): JsonResponse
     {
         $store = Store::where('status', 'approved')

@@ -9,9 +9,6 @@ use Illuminate\Http\Request;
 
 class PromotionController extends Controller
 {
-    /**
-     * List currently active public promotions.
-     */
     public function index(Request $request): JsonResponse
     {
         $now = now();
@@ -29,9 +26,6 @@ class PromotionController extends Controller
         return $this->successResponse($promotions);
     }
 
-    /**
-     * Validate coupon code for checkout.
-     */
     public function validateCoupon(Request $request): JsonResponse
     {
         $request->validate([
@@ -62,7 +56,6 @@ class PromotionController extends Controller
         $hasStoreSubtotals = is_array($storeSubtotals) && count($storeSubtotals) > 0;
         $storeName = $promotion->store?->name ?? 'this store';
 
-        // Check store eligibility if promotion is store-specific
         $storeId = $request->input('store_id');
         if ($promotion->store_id && $storeId && (int) $storeId !== (int) $promotion->store_id) {
             return $this->errorResponse("This voucher only applies to products from {$storeName}.", null, 422);
@@ -93,7 +86,6 @@ class PromotionController extends Controller
                 }
             }
         } else {
-            // Platform-wide voucher: check minimum order amount only when cart subtotal is provided
             if ($request->filled('subtotal')) {
                 $subtotal = (float) $request->input('subtotal');
                 if ($promotion->min_order_amount && $subtotal < (float) $promotion->min_order_amount) {

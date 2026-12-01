@@ -22,9 +22,6 @@ class AdminDashboardController extends Controller
         protected DashboardDateRangeService $dateRangeService
     ) {}
 
-    /**
-     * Root administrator platform dashboard analytics filtered by date range.
-     */
     public function index(Request $request): JsonResponse
     {
         $range = $this->dateRangeService->resolve($request, 'all');
@@ -77,7 +74,6 @@ class AdminDashboardController extends Controller
         $failedPaymentsCount = (clone $bakongTxQuery)->whereIn('payment_status', ['failed', 'expired'])->count();
         $successfulPaymentsVolume = (float) (clone $bakongTxQuery)->where('payment_status', 'successful')->sum('amount');
 
-        // Top-performing stores by gross sales in range
         $topStoresQuery = Store::select(
             'stores.id',
             'stores.name',
@@ -94,7 +90,6 @@ class AdminDashboardController extends Controller
             ->limit(5)
             ->get();
 
-        // Best-selling products platform-wide in range (excluding cancelled)
         $bestSellingQuery = Product::select(
             'products.id',
             'products.name',
@@ -115,7 +110,6 @@ class AdminDashboardController extends Controller
             ->with('store:id,name')
             ->get();
 
-        // GMV & Commission trend buckets
         $earliestAt = null;
         if (! $from) {
             $earliestOrder = Order::parents()->min('created_at');

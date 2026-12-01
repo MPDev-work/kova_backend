@@ -55,11 +55,9 @@ class BakongKhqrPaymentTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.account_id', 'angkorsilk@aclb');
 
-        // Verify token is NOT exposed in response
         $this->assertArrayNotHasKey('api_token', $response->json('data'));
         $this->assertArrayNotHasKey('encrypted_token', $response->json('data'));
 
-        // Verify encrypted in database
         $account = BakongAccount::where('store_id', $store->id)->first();
         $this->assertNotNull($account);
         $this->assertNotEquals('SECRET_BAKONG_TOKEN_XYZ_123', $account->encrypted_token);
@@ -68,7 +66,6 @@ class BakongKhqrPaymentTest extends TestCase
 
     public function test_bakong_payment_verification_updates_orders_and_calculates_commission(): void
     {
-        // Setup store with Bakong
         $owner = User::factory()->create();
         $owner->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
         $owner->refresh();
@@ -94,7 +91,6 @@ class BakongKhqrPaymentTest extends TestCase
 
         $customer = User::factory()->create();
 
-        // Create Parent Order
         $parentOrder = Order::create([
             'user_id' => $customer->id,
             'order_number' => 'ORD-TEST-001',
@@ -109,7 +105,6 @@ class BakongKhqrPaymentTest extends TestCase
             'status' => 'pending',
         ]);
 
-        // Create Child Order
         $childOrder = Order::create([
             'parent_id' => $parentOrder->id,
             'store_id' => $store->id,
@@ -137,7 +132,6 @@ class BakongKhqrPaymentTest extends TestCase
             'total' => 50.00,
         ]);
 
-        // Create BakongTransaction
         $billNumber = 'BILL-TEST-888';
         $qrMd5 = '9e107d9d372bb6826bd81d3542a419d6';
         $transaction = BakongTransaction::create([
@@ -154,7 +148,6 @@ class BakongKhqrPaymentTest extends TestCase
             'expires_at' => now()->addMinutes(15),
         ]);
 
-        // Mock Bakong Open API check_transaction_by_md5 response
         Http::fake([
             '*/v1/check_transaction_by_md5*' => Http::response([
                 'responseCode' => 0,
@@ -170,32 +163,26 @@ class BakongKhqrPaymentTest extends TestCase
             ], 200),
         ]);
 
-        // Verify status endpoint
         $statusResponse = $this->getJson("/api/v1/payments/bakong/{$billNumber}/status");
 
         $statusResponse->assertStatus(200)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.payment_status', 'successful');
 
-        // Assert transaction updated in database
         $transaction->refresh();
         $this->assertEquals('successful', $transaction->payment_status);
         $this->assertEquals('HASH_ABC_777', $transaction->bakong_hash);
         $this->assertNotNull($transaction->verified_at);
 
-        // Assert child order paid
         $childOrder->refresh();
         $this->assertEquals('paid', $childOrder->payment_status);
         $this->assertEquals('processing', $childOrder->status);
         $this->assertNotNull($childOrder->paid_at);
 
-        // Assert parent order paid
         $parentOrder->refresh();
         $this->assertEquals('paid', $parentOrder->payment_status);
         $this->assertEquals('processing', $parentOrder->status);
 
-        // Assert Platform Commission calculation (10% default)
-        // Gross: $50.00, Commission Rate: 10%, Commission Amount: $5.00, Net: $45.00
         $commission = Commission::where('child_order_id', $childOrder->id)->first();
         $this->assertNotNull($commission);
         $this->assertEquals(50.00, (float) $commission->gross_amount);
@@ -204,7 +191,6 @@ class BakongKhqrPaymentTest extends TestCase
         $this->assertEquals(45.00, (float) $commission->net_store_amount);
         $this->assertEquals('settled', $commission->status);
 
-        // Assert Financial Transactions recorded
         $this->assertDatabaseHas('financial_transactions', [
             'store_id' => $store->id,
             'type' => 'order_revenue',

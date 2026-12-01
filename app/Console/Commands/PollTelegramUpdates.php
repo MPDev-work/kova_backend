@@ -24,10 +24,8 @@ class PollTelegramUpdates extends Command
             return self::FAILURE;
         }
 
-        // Telegram disallows getUpdates while a webhook is set, so remove any active webhook first.
         $telegram->deleteWebhook();
 
-        // Also sync the bot command menu (/start, /status, /logout, /help)
         Http::timeout(10)->post("https://api.telegram.org/bot{$token}/setMyCommands", [
             'commands' => [
                 ['command' => 'start', 'description' => 'Open Kova Bot menu (Login / Exit)'],

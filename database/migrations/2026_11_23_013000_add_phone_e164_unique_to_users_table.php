@@ -8,9 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
@@ -20,8 +17,6 @@ return new class extends Migration
         $phoneService = new PhoneNumberService;
         $seen = [];
 
-        // Prioritize verified users first, then earliest account ID, so legacy duplicate test records
-        // never break the unique constraint while guaranteeing 1 phone = 1 active account going forward.
         $users = DB::table('users')
             ->whereNull('deleted_at')
             ->whereNotNull('phone')
@@ -43,9 +38,6 @@ return new class extends Migration
         }
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::table('users', function (Blueprint $table) {

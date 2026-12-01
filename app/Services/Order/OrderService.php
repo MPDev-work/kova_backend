@@ -32,16 +32,6 @@ class OrderService
         protected TelegramNotificationService $telegramNotificationService
     ) {}
 
-    /**
-     * Resolve checkout items from either a direct Buy Now item, selected cart item IDs,
-     * or the customer's full cart.
-     *
-     * @param  array<int, int>|null  $cartItemIds
-     * @param  array{product_id: int, variant_id?: int|null, quantity: int}|null  $buyNowItem
-     * @return array{items: \Illuminate\Support\Collection<int, object>, is_buy_now: bool, cart: ?Cart, cart_item_ids: array<int, int>}
-     *
-     * @throws ValidationException
-     */
     protected function resolveCheckoutItems(
         User $user,
         ?array $cartItemIds = null,
@@ -101,16 +91,6 @@ class OrderService
         ];
     }
 
-    /**
-     * Process checkout for customer cart, selected cart items, or a direct Buy Now item.
-     *
-     * @param  array  $shippingMethodPreferences  [store_id => method_id]
-     * @param  array<int, int>|null  $cartItemIds
-     * @param  array{product_id: int, variant_id?: int|null, quantity: int}|null  $buyNowItem
-     * @return Order (Parent Order with children loaded)
-     *
-     * @throws ValidationException
-     */
     public function checkout(
         User $user,
         array $shippingAddressData,
@@ -122,7 +102,6 @@ class OrderService
         ?array $cartItemIds = null,
         ?array $buyNowItem = null
     ): Order {
-        // Validate promo code if provided
         $promotion = null;
         if (! empty($couponCode)) {
             $normalizedCode = strtoupper(trim($couponCode));
@@ -166,11 +145,9 @@ class OrderService
             $cart = $resolved['cart'];
             $checkedOutCartItemIds = $resolved['cart_item_ids'];
 
-            // Group checkout items by store
             $storeGroups = $cartItems->groupBy('store_id');
             $parentOrderNumber = 'ORD-'.date('Ymd').'-'.strtoupper(Str::random(6));
 
-            // Create Parent Order
             $parentOrder = Order::create([
                 'user_id' => $user->id,
                 'order_number' => $parentOrderNumber,
@@ -198,7 +175,6 @@ class OrderService
 
             $childOrders = [];
 
-            // Process each store's items independently
             foreach ($storeGroups as $storeId => $items) {
                 $store = Store::findOrFail($storeId);
                 if (! $store->isApproved()) {
@@ -211,10 +187,8 @@ class OrderService
                 $childSubtotal = 0.00;
                 $totalWeight = 0.00;
 
-                // 1. Lock and validate stock for each item in store
                 $processedItems = [];
                 foreach ($items as $item) {
-                    // Lock product for update
                     $product = Product::lockForUpdate()->findOrFail($item->product_id);
                     if ($product->status !== 'published') {
                         throw ValidationException::withMessages([
@@ -256,7 +230,6 @@ class OrderService
                     ];
                 }
 
-                // 2. Calculate store shipping (waived if every product in this store package has free_shipping enabled)
                 $allItemsFreeShipping = count($processedItems) > 0
                     && collect($processedItems)->every(fn ($pItem) => (bool) $pItem['product']->free_shipping);
 
@@ -278,7 +251,6 @@ class OrderService
                     $childShippingAmount = (float) $shippingInfo['shipping_fee'];
                 }
 
-                // 3. Calculate store discount if coupon applicable
                 $childDiscountAmount = 0.00;
                 if ($promotion && (! $promotion->store_id || $promotion->store_id === $store->id)) {
                     if ($promotion->min_order_amount !== null && $childSubtotal < (float) $promotion->min_order_amount) {
@@ -292,7 +264,6 @@ class OrderService
                     } elseif ($promotion->discount_type === 'fixed_amount') {
                         $childDiscountAmount = min((float) $promotion->discount_value, $childSubtotal);
                     } elseif ($promotion->discount_type === 'free_shipping') {
-                        // Waive shipping once: shipping_amount records base fee and discount_amount offsets it
                         $childDiscountAmount = $childShippingAmount;
                     }
 
@@ -303,7 +274,6 @@ class OrderService
 
                 $childTotalAmount = max(0, round($childSubtotal + $childShippingAmount - $childDiscountAmount, 2));
 
-                // 4. Create Child Order
                 $childOrder = Order::create([
                     'parent_id' => $parentOrder->id,
                     'store_id' => $store->id,
@@ -326,7 +296,6 @@ class OrderService
                     'status' => 'pending',
                 ]);
 
-                // 5. Create Order Items & deduct inventory
                 foreach ($processedItems as $pItem) {
                     $prod = $pItem['product'];
                     $v = $pItem['variant'];
@@ -347,7 +316,6 @@ class OrderService
                         'attributes_snapshot' => $v?->attributes,
                     ]);
 
-                    // Deduct stock without allowing negative inventory
                     if ($v) {
                         $v->decrement('stock_quantity', $pItem['quantity']);
                         $deductProductStock = min($prod->stock_quantity, $pItem['quantity']);
@@ -358,7 +326,6 @@ class OrderService
                         $prod->decrement('stock_quantity', $pItem['quantity']);
                     }
 
-                    // Record inventory movement
                     InventoryMovement::create([
                         'store_id' => $store->id,
                         'product_id' => $prod->id,
@@ -386,7 +353,6 @@ class OrderService
                 $this->notifySellerNewOrder($childOrder, $parentOrder, $store, $user, count($processedItems));
             }
 
-            // 6. Update Parent Order Totals
             $parentOrder->update([
                 'subtotal_amount' => $parentSubtotal,
                 'discount_amount' => $parentDiscount,
@@ -400,7 +366,6 @@ class OrderService
                 'notes' => 'Parent order created for checkout.',
             ]);
 
-            // 7. Track Promotion Usage if applied
             if ($promotion && $parentDiscount > 0) {
                 PromotionUsage::create([
                     'promotion_id' => $promotion->id,
@@ -411,15 +376,12 @@ class OrderService
                 $promotion->increment('total_used');
             }
 
-            // 8. Generate dynamic KHQR payments for all child orders if payment method is bakong_khqr
             if ($paymentMethod === 'bakong_khqr') {
                 foreach ($childOrders as $childOrder) {
                     $this->khqrService->generateForChildOrder($childOrder, $parentOrder);
                 }
             }
 
-            // 9. Remove only checked-out cart items immediately for non-KHQR checkouts (e.g. COD).
-            // Never touch the cart for direct Buy Now orders, and for Bakong KHQR keep items until payment succeeds.
             if ($paymentMethod !== 'bakong_khqr' && ! $isBuyNow && $cart && ! empty($checkedOutCartItemIds)) {
                 CartItem::where('cart_id', $cart->id)
                     ->whereIn('id', $checkedOutCartItemIds)
@@ -434,17 +396,6 @@ class OrderService
         });
     }
 
-    /**
-     * Initiate a deferred Bakong KHQR checkout session WITHOUT creating any Order row,
-     * deducting inventory, or clearing the cart until payment succeeds (or times out to awaiting payment).
-     *
-     * @param  array  $shippingMethodPreferences  [store_id => method_id]
-     * @param  array<int, int>|null  $cartItemIds
-     * @param  array{product_id: int, variant_id?: int|null, quantity: int}|null  $buyNowItem
-     * @return array{session: CheckoutSession, store_orders: array<int, array<string, mixed>>}
-     *
-     * @throws ValidationException
-     */
     public function initiateKhqrCheckoutSession(
         User $user,
         array $shippingAddressData,
@@ -497,7 +448,6 @@ class OrderService
             $isBuyNow = $resolved['is_buy_now'];
             $checkedOutCartItemIds = $resolved['cart_item_ids'];
 
-            // Clean up any stale pending checkout sessions for this user that never created an order
             $staleSessions = CheckoutSession::where('user_id', $user->id)
                 ->where('status', 'pending')
                 ->whereNull('parent_order_id')
@@ -706,10 +656,6 @@ class OrderService
         });
     }
 
-    /**
-     * Materialize a CheckoutSession into real Parent/Child Order rows, deduct stock,
-     * link its BakongTransaction(s), and record coupon usage (idempotent under row lock).
-     */
     public function materializeCheckoutSession(
         CheckoutSession $session,
         string $statusNote = 'Order created from Bakong KHQR checkout.'
@@ -834,7 +780,6 @@ class OrderService
                     'notes' => $statusNote,
                 ]);
 
-                // Attach this store's BakongTransaction(s) from the session to the newly created child/parent order
                 BakongTransaction::where('checkout_session_id', $lockedSession->id)
                     ->where('store_id', $storeId)
                     ->update([
@@ -860,7 +805,6 @@ class OrderService
                 'notes' => $statusNote,
             ]);
 
-            // Record coupon usage once the order is materialized
             $promotionId = $snapshot['promotion_id'] ?? null;
             $parentDiscount = (float) ($snapshot['discount_amount'] ?? 0);
             if ($promotionId && $parentDiscount > 0) {
@@ -888,9 +832,6 @@ class OrderService
         });
     }
 
-    /**
-     * Cancel an uncommitted KHQR checkout session cleanly without creating any Order row.
-     */
     public function cancelCheckoutSession(CheckoutSession $session): void
     {
         DB::transaction(function () use ($session): void {
@@ -899,7 +840,6 @@ class OrderService
                 return;
             }
 
-            // Delete uncommitted pre-order KHQR transactions so neither orders nor Bakong logs get cluttered
             $locked->bakongTransactions()
                 ->where('payment_status', 'pending')
                 ->delete();
@@ -908,10 +848,6 @@ class OrderService
         });
     }
 
-    /**
-     * Cancel an order, invalidate pending Bakong KHQR transactions, restore inventory,
-     * and optionally move items back into the customer's cart.
-     */
     public function cancelOrder(
         Order $order,
         ?string $reason = null,
@@ -932,7 +868,6 @@ class OrderService
 
             foreach ($ordersToCancel as $child) {
                 if ($child->status !== 'cancelled') {
-                    // Restore inventory & optionally move items back to customer's cart
                     foreach ($child->items as $item) {
                         if ($item->product_id) {
                             Product::where('id', $item->product_id)->increment('stock_quantity', $item->quantity);
@@ -984,7 +919,6 @@ class OrderService
                         }
                     }
 
-                    // Invalidate any pending Bakong KHQR transactions for this child order
                     BakongTransaction::where('child_order_id', $child->id)
                         ->where('payment_status', 'pending')
                         ->update(['payment_status' => 'failed']);
@@ -1005,7 +939,6 @@ class OrderService
             }
 
             if ($order->isParent()) {
-                // Reverse promotion usage if a coupon was applied to this cancelled checkout
                 $usages = PromotionUsage::where('order_id', $order->id)->get();
                 foreach ($usages as $usage) {
                     Promotion::where('id', $usage->promotion_id)
@@ -1038,10 +971,6 @@ class OrderService
         });
     }
 
-    /**
-     * Roll up child store order fulfillment statuses onto their parent order so
-     * customer order history always reflects the latest store/admin status.
-     */
     public function syncParentOrderStatus(Order $order, ?int $changedBy = null): void
     {
         $parent = $order->isParent()
@@ -1092,9 +1021,6 @@ class OrderService
         }
     }
 
-    /**
-     * Send an in-app notification to the store owner when a new customer order is placed.
-     */
     protected function notifySellerNewOrder(
         Order $childOrder,
         Order $parentOrder,
@@ -1128,8 +1054,6 @@ class OrderService
             ]
         );
 
-        // Bakong KHQR orders trigger Telegram notifications once payment is verified via BakongTransactionService::markAsPaid().
-        // Non-KHQR orders (e.g. Cash on Delivery) notify the store immediately after checkout commits.
         if ($childOrder->payment_method !== 'bakong_khqr') {
             $childOrderId = $childOrder->id;
             DB::afterCommit(function () use ($childOrderId): void {

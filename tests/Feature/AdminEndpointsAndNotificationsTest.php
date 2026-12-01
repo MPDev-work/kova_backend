@@ -34,10 +34,8 @@ class AdminEndpointsAndNotificationsTest extends TestCase
         $admin = User::where('email', 'admin@kovaglobal.com')->first();
         Sanctum::actingAs($admin);
 
-        // Dashboard
         $this->getJson('/api/v1/admin/dashboard')->assertStatus(200)->assertJsonPath('success', true);
 
-        // Store application lifecycle (including approve without pre-existing Store row!)
         $applicant = User::factory()->create();
         $app1 = StoreApplication::create([
             'user_id' => $applicant->id,
@@ -57,12 +55,10 @@ class AdminEndpointsAndNotificationsTest extends TestCase
         $this->assertNotEmpty($createdStore->slug);
         $this->assertEquals('approved', $createdStore->status);
 
-        // Cannot reject an already-approved application
         $this->postJson("/api/v1/admin/store-applications/{$app1->id}/reject", [
             'rejection_reason' => 'Mistake',
         ])->assertStatus(422);
 
-        // Reject a pending application
         $applicant2 = User::factory()->create();
         $app2 = StoreApplication::create([
             'user_id' => $applicant2->id,
@@ -77,7 +73,6 @@ class AdminEndpointsAndNotificationsTest extends TestCase
         ])->assertStatus(200);
         $this->assertEquals('rejected', $app2->fresh()->status);
 
-        // Store management: index, show, commission, verification, suspension
         $this->getJson('/api/v1/admin/stores')->assertStatus(200);
         $this->getJson("/api/v1/admin/stores/{$createdStore->id}")->assertStatus(200);
         $this->putJson("/api/v1/admin/stores/{$createdStore->id}/commission", ['commission_rate' => 7.5])->assertStatus(200);
@@ -86,21 +81,18 @@ class AdminEndpointsAndNotificationsTest extends TestCase
         $this->postJson("/api/v1/admin/stores/{$createdStore->id}/toggle-suspension", ['status' => 'suspended', 'reason' => 'Policy review'])->assertStatus(200);
         $this->assertEquals('suspended', $createdStore->fresh()->status);
 
-        // Categories CRUD + duplicate slug collision handling on update
         $cat1 = $this->postJson('/api/v1/admin/categories', ['name' => 'Gadgets', 'commission_rate' => 8])->assertStatus(201)->json('data.id');
         $cat2 = $this->postJson('/api/v1/admin/categories', ['name' => 'Other'])->assertStatus(201)->json('data.id');
         $this->getJson('/api/v1/admin/categories')->assertStatus(200);
         $this->putJson("/api/v1/admin/categories/{$cat2}", ['name' => 'Gadgets'])->assertStatus(200);
         $this->deleteJson("/api/v1/admin/categories/{$cat2}")->assertStatus(200);
 
-        // Brands CRUD + duplicate slug collision handling on update
         $brand1 = $this->postJson('/api/v1/admin/brands', ['name' => 'Apex'])->assertStatus(201)->json('data.id');
         $brand2 = $this->postJson('/api/v1/admin/brands', ['name' => 'Beta'])->assertStatus(201)->json('data.id');
         $this->getJson('/api/v1/admin/brands')->assertStatus(200);
         $this->putJson("/api/v1/admin/brands/{$brand2}", ['name' => 'Apex'])->assertStatus(200);
         $this->deleteJson("/api/v1/admin/brands/{$brand2}")->assertStatus(200);
 
-        // Users management: index, show, toggle-status (revokes tokens, cannot suspend admin), update-roles
         $normalUser = User::factory()->create(['status' => 'active']);
         $normalUser->createToken('device-1');
         $this->getJson('/api/v1/admin/users')->assertStatus(200);
@@ -110,12 +102,10 @@ class AdminEndpointsAndNotificationsTest extends TestCase
         $this->postJson("/api/v1/admin/users/{$admin->id}/toggle-status", ['status' => 'suspended'])->assertStatus(403);
         $this->putJson("/api/v1/admin/users/{$normalUser->id}/roles", ['roles' => ['customer']])->assertStatus(200);
 
-        // Bakong admin monitor
         $this->getJson('/api/v1/admin/bakong/overview')->assertStatus(200);
         $this->getJson('/api/v1/admin/bakong/accounts')->assertStatus(200);
         $this->getJson('/api/v1/admin/bakong/transactions')->assertStatus(200);
 
-        // Platform settings
         $this->getJson('/api/v1/admin/settings')->assertStatus(200);
         $this->putJson('/api/v1/admin/settings', [
             'settings' => [
@@ -124,7 +114,6 @@ class AdminEndpointsAndNotificationsTest extends TestCase
         ])->assertStatus(200);
         $this->assertEquals(12.5, PlatformSetting::get('global_commission_percentage'));
 
-        // Disputes index & show
         $order = Order::create([
             'user_id' => $normalUser->id,
             'store_id' => $createdStore->id,
@@ -154,7 +143,6 @@ class AdminEndpointsAndNotificationsTest extends TestCase
         $this->getJson('/api/v1/admin/disputes')->assertStatus(200)->assertJsonCount(1, 'data.data');
         $this->getJson("/api/v1/admin/disputes/{$dispute->id}")->assertStatus(200);
 
-        // Audit logs & Admin sales report
         $this->getJson('/api/v1/admin/audit-logs')->assertStatus(200);
         $this->getJson('/api/v1/reports/sales')->assertStatus(200);
     }
@@ -186,7 +174,6 @@ class AdminEndpointsAndNotificationsTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.store_name', 'Shop <One> & Co');
 
-        // Verify store notification isolates chat_id to the specific store and escapes HTML
         $store = Store::where('user_id', $customer->id)->first();
         $store->settings()->create(['key' => 'telegram_chat_id', 'value' => '77777']);
 

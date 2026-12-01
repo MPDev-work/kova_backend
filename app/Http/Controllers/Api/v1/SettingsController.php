@@ -13,9 +13,6 @@ use Illuminate\Support\Facades\Cache;
 
 class SettingsController extends Controller
 {
-    /**
-     * Get public platform settings for frontend / mobile app bootstrapping.
-     */
     public function index(): JsonResponse
     {
         $publicSettings = PlatformSetting::where('is_public', true)->get();

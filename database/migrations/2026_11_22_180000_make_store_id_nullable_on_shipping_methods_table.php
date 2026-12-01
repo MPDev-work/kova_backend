@@ -18,7 +18,6 @@ return new class extends Migration
             $table->foreign('store_id')->references('id')->on('stores')->nullOnDelete();
         });
 
-        // Consolidate existing shipping methods under Root Admin global management
         DB::table('shipping_methods')->update(['store_id' => null]);
     }
 

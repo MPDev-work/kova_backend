@@ -10,9 +10,6 @@ use Illuminate\Support\Facades\DB;
 
 class ReportsController extends Controller
 {
-    /**
-     * Platform financial and sales reports.
-     */
     public function sales(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -52,7 +49,6 @@ class ReportsController extends Controller
             'orders_count' => (clone $query)->count(),
         ];
 
-        // Daily breakdown
         $daily = (clone $query)
             ->select(
                 DB::raw('DATE(created_at) as date'),

@@ -5,11 +5,6 @@ use Illuminate\Support\Facades\DB;
 
 return new class extends Migration
 {
-    /**
-     * Permanently enforce a single primary role per user:
-     * - Users with `admin` keep only `admin` (detach `store_owner` and `customer`)
-     * - Users with `store_owner` keep only `store_owner` (detach `customer`)
-     */
     public function up(): void
     {
         $roles = DB::table('roles')->pluck('id', 'slug');
@@ -46,6 +41,5 @@ return new class extends Migration
 
     public function down(): void
     {
-        // Data cleanup migration; intentionally irreversible.
     }
 };

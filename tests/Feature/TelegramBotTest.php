@@ -65,7 +65,6 @@ class TelegramBotTest extends TestCase
                 && ($buttons[1]['callback_data'] ?? '') === 'kova_exit';
         });
 
-        // Clicking Exit clears session and sends exit message
         $this->postWebhook([
             'callback_query' => [
                 'id' => 'cb-exit-1',
@@ -87,7 +86,6 @@ class TelegramBotTest extends TestCase
         ]);
         $customer->roles()->attach(Role::where('slug', 'customer')->first()->id);
 
-        // Click Login -> send email -> send wrong password
         $this->postWebhook([
             'callback_query' => [
                 'id' => 'cb-login-1',
@@ -104,11 +102,9 @@ class TelegramBotTest extends TestCase
             'message' => ['chat' => ['id' => 22222], 'message_id' => 11, 'text' => 'WrongPassword'],
         ])->assertOk();
 
-        // Password message #11 deleted and error returned
         Http::assertSent(fn ($req) => str_contains($req->url(), '/deleteMessage') && ($req['message_id'] ?? 0) === 11);
         Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '22222' && str_contains($req['text'] ?? '', 'Incorrect email or password'));
 
-        // Try again with customer's real password -> rejected as non-seller/admin
         $this->postWebhook([
             'callback_query' => [
                 'id' => 'cb-login-2',
@@ -133,7 +129,6 @@ class TelegramBotTest extends TestCase
     {
         Http::fake(['https://api.telegram.org/*' => Http::response(['ok' => true], 200)]);
 
-        // Create Seller + Store
         $seller = User::factory()->create([
             'name' => 'Sokha Seller',
             'email' => 'seller@kova.store',
@@ -147,7 +142,6 @@ class TelegramBotTest extends TestCase
             'status' => 'approved',
         ]);
 
-        // Create Admin
         $admin = User::factory()->create([
             'name' => 'Kova Root Admin',
             'email' => 'admin@kova.store',
@@ -155,7 +149,6 @@ class TelegramBotTest extends TestCase
         ]);
         $admin->roles()->attach(Role::where('slug', 'admin')->first()->id);
 
-        // 1. Seller logs in via bot: /start -> Login -> Email -> Password
         $this->postWebhook(['callback_query' => ['id' => 's1', 'data' => 'kova_login', 'message' => ['chat' => ['id' => 555001]]]])->assertOk();
         $this->postWebhook(['message' => ['chat' => ['id' => 555001], 'message_id' => 20, 'text' => 'seller@kova.store']])->assertOk();
         $this->postWebhook([
@@ -167,7 +160,6 @@ class TelegramBotTest extends TestCase
             ],
         ])->assertOk();
 
-        // Verify Seller greeting + connection stored with role_scope = seller
         $this->assertDatabaseHas('telegram_connections', [
             'user_id' => $seller->id,
             'chat_id' => '555001',
@@ -176,7 +168,6 @@ class TelegramBotTest extends TestCase
         ]);
         Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '555001' && str_contains($req['text'] ?? '', 'Welcome, Sokha Seller!'));
 
-        // 2. Admin logs in via bot: /start -> Login -> Email -> Password
         $this->postWebhook(['callback_query' => ['id' => 'a1', 'data' => 'kova_login', 'message' => ['chat' => ['id' => 999001]]]])->assertOk();
         $this->postWebhook(['message' => ['chat' => ['id' => 999001], 'message_id' => 30, 'text' => 'admin@kova.store']])->assertOk();
         $this->postWebhook([
@@ -196,7 +187,6 @@ class TelegramBotTest extends TestCase
         ]);
         Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '999001' && str_contains($req['text'] ?? '', 'Welcome, Kova Root Admin!'));
 
-        // 3. New COD Order -> ONLY Seller (555001) notified, NOT Admin (999001)
         $category = Category::create(['name' => 'Electronics', 'slug' => 'electronics', 'is_active' => true]);
         $product = Product::create([
             'store_id' => $store->id,
@@ -230,7 +220,6 @@ class TelegramBotTest extends TestCase
         Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '555001' && str_contains($req['text'] ?? '', 'New Order Received for Sokha Tech'));
         Http::assertNotSent(fn ($req) => ($req['chat_id'] ?? '') === '999001' && str_contains($req['text'] ?? '', 'New Order Received'));
 
-        // 4. New Store Request -> ONLY Admin (999001) notified, NOT Seller (555001)
         $applicant = User::factory()->create(['name' => 'Vanna Applicant']);
         $applicant->roles()->attach(Role::where('slug', 'customer')->first()->id);
         Sanctum::actingAs($applicant);
@@ -246,7 +235,6 @@ class TelegramBotTest extends TestCase
         Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '999001' && str_contains($req['text'] ?? '', 'New Store Request Received') && str_contains($req['text'] ?? '', 'Phnom Penh Crafts'));
         Http::assertNotSent(fn ($req) => ($req['chat_id'] ?? '') === '555001' && str_contains($req['text'] ?? '', 'New Store Request Received'));
 
-        // 5. Seller clicks Logout button -> stops future order notifications
         $this->postWebhook([
             'callback_query' => [
                 'id' => 's-logout',
@@ -292,10 +280,8 @@ class TelegramBotTest extends TestCase
     {
         Http::fake(['https://api.telegram.org/*' => Http::response(['ok' => true], 200)]);
 
-        // Same Telegram chat_id is configured in legacy telegram_admin_chat_id
         PlatformSetting::set('telegram_admin_chat_id', '1830208926', 'notification', 'string', false);
 
-        // User logs into the bot on 1830208926 as a Seller
         $seller = User::factory()->create([
             'name' => 'Apple',
             'email' => 'apple@seller.com',
@@ -313,7 +299,6 @@ class TelegramBotTest extends TestCase
         $this->postWebhook(['message' => ['chat' => ['id' => 1830208926], 'message_id' => 1, 'text' => 'apple@seller.com']])->assertOk();
         $this->postWebhook(['message' => ['chat' => ['id' => 1830208926], 'message_id' => 2, 'text' => 'ApplePass123!']])->assertOk();
 
-        // A customer submits a new store request -> Seller chat 1830208926 MUST NOT receive it
         $applicant = User::factory()->create(['name' => 'Pisal Mony']);
         $applicant->roles()->attach(Role::where('slug', 'customer')->first()->id);
         Sanctum::actingAs($applicant);

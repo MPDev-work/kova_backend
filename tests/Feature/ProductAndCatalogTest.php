@@ -160,7 +160,6 @@ class ProductAndCatalogTest extends TestCase
             'status' => 'published',
         ]);
 
-        // Draft product - should NOT appear in public catalog
         Product::create([
             'store_id' => $store->id,
             'category_id' => $category->id,
@@ -172,12 +171,10 @@ class ProductAndCatalogTest extends TestCase
             'status' => 'draft',
         ]);
 
-        // Search test
         $searchResponse = $this->getJson('/api/v1/products?search=Phone');
         $searchResponse->assertStatus(200);
         $this->assertCount(2, $searchResponse->json('data.data'));
 
-        // Price filter test
         $filterResponse = $this->getJson('/api/v1/products?min_price=500');
         $filterResponse->assertStatus(200);
         $this->assertCount(1, $filterResponse->json('data.data'));

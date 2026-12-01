@@ -14,9 +14,6 @@ use Illuminate\Support\Str;
 
 class StoreTicketController extends Controller
 {
-    /**
-     * List customer support messages addressed to this seller's store.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -80,9 +77,6 @@ class StoreTicketController extends Controller
         ]);
     }
 
-    /**
-     * Find an existing conversation with an order's customer or create a new one so the seller can send a receipt or message.
-     */
     public function startConversation(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -156,9 +150,6 @@ class StoreTicketController extends Controller
         return $this->successResponse($ticket, 'Conversation ready.');
     }
 
-    /**
-     * View a single customer message thread for this store.
-     */
     public function show(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -178,9 +169,6 @@ class StoreTicketController extends Controller
         return $this->successResponse($ticket);
     }
 
-    /**
-     * Post a seller reply to a customer message thread.
-     */
     public function reply(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -265,9 +253,6 @@ class StoreTicketController extends Controller
         ], 'Reply sent to customer.');
     }
 
-    /**
-     * Update ticket status (open, in_progress, resolved, closed).
-     */
     public function updateStatus(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -289,9 +274,6 @@ class StoreTicketController extends Controller
         return $this->successResponse($ticket, 'Conversation status updated.');
     }
 
-    /**
-     * Perform bulk chat management actions (mark_read, delete, block, unblock) on store conversations.
-     */
     public function bulkAction(Request $request, MediaService $mediaService): JsonResponse
     {
         $validated = $request->validate([
@@ -356,9 +338,6 @@ class StoreTicketController extends Controller
         return $this->successResponse(['affected_ids' => $affectedIds], $message);
     }
 
-    /**
-     * Mark all store customer conversations and message notifications as read.
-     */
     public function markAllRead(Request $request): JsonResponse
     {
         $user = $request->user();

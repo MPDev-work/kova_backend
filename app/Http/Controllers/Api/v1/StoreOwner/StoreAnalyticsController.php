@@ -20,9 +20,6 @@ class StoreAnalyticsController extends Controller
         protected DashboardDateRangeService $dateRangeService
     ) {}
 
-    /**
-     * Store owner dashboard analytics filtered by date range.
-     */
     public function dashboard(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -32,7 +29,6 @@ class StoreAnalyticsController extends Controller
         $from = $range['from'];
         $to = $range['to'];
 
-        // Financial calculations from commissions (filtered by date range)
         $commQuery = $this->dateRangeService->apply(
             Commission::where('store_id', $storeId),
             $from,
@@ -51,13 +47,11 @@ class StoreAnalyticsController extends Controller
         $pendingPayouts = (float) (clone $payoutQuery)->whereIn('status', ['requested', 'processing'])->sum('amount');
         $availableBalance = max(0, round($netEarnings - $paidPayouts - $pendingPayouts, 2));
 
-        // Lifetime withdrawable balance reference
         $lifetimeNet = (float) Commission::where('store_id', $storeId)->sum('net_store_amount');
         $lifetimePaid = (float) Payout::where('store_id', $storeId)->where('status', 'completed')->sum('amount');
         $lifetimePending = (float) Payout::where('store_id', $storeId)->whereIn('status', ['requested', 'processing'])->sum('amount');
         $lifetimeAvailableBalance = max(0, round($lifetimeNet - $lifetimePaid - $lifetimePending, 2));
 
-        // Order metrics (filtered by date range)
         $orderQuery = $this->dateRangeService->apply(
             Order::where('store_id', $storeId)->children(),
             $from,
@@ -69,7 +63,6 @@ class StoreAnalyticsController extends Controller
         $completedOrders = (clone $orderQuery)->whereIn('status', ['delivered', 'completed'])->count();
         $cancelledOrders = (clone $orderQuery)->where('status', 'cancelled')->count();
 
-        // Product & Stock metrics
         $totalProductsAll = Product::where('store_id', $storeId)->count();
         $publishedProductsAll = Product::where('store_id', $storeId)->where('status', 'published')->count();
         $newProductsInRange = (clone $this->dateRangeService->apply(
@@ -84,7 +77,6 @@ class StoreAnalyticsController extends Controller
             ->where('stock_quantity', '<=', 0)
             ->count();
 
-        // Best-selling products (filtered by order date range, excluding cancelled)
         $topProductsQuery = OrderItem::query()
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->where('order_items.store_id', $storeId)
@@ -105,7 +97,6 @@ class StoreAnalyticsController extends Controller
             ->limit(5)
             ->get();
 
-        // Category sales breakdown (filtered by order date range, excluding cancelled)
         $categoryQuery = OrderItem::query()
             ->join('orders', 'order_items.order_id', '=', 'orders.id')
             ->leftJoin('products', 'order_items.product_id', '=', 'products.id')
@@ -141,7 +132,6 @@ class StoreAnalyticsController extends Controller
             ];
         })->values();
 
-        // Recent orders within the selected range
         $recentOrders = (clone $orderQuery)
             ->with(['parent:id,order_number'])
             ->latest('created_at')
@@ -166,7 +156,6 @@ class StoreAnalyticsController extends Controller
             })
             ->values();
 
-        // Revenue & net earnings trend buckets (computed across full range)
         $earliestAt = null;
         if (! $from) {
             $earliestComm = Commission::where('store_id', $storeId)->min('created_at');

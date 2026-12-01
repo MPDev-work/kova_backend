@@ -16,9 +16,6 @@ class StoreOrderController extends Controller
         protected OrderService $orderService
     ) {}
 
-    /**
-     * List child orders for this store.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -52,9 +49,6 @@ class StoreOrderController extends Controller
         return $this->successResponse($orders);
     }
 
-    /**
-     * Show single store child order details.
-     */
     public function show(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -67,9 +61,6 @@ class StoreOrderController extends Controller
         return $this->successResponse($this->syncDisplayOrderNumber($order));
     }
 
-    /**
-     * Update order fulfillment status (processing, shipped, delivered, completed).
-     */
     public function updateStatus(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -120,9 +111,6 @@ class StoreOrderController extends Controller
         return $this->successResponse($this->syncDisplayOrderNumber($order), 'Order status updated successfully.');
     }
 
-    /**
-     * Sync displayed order_number on child orders to match the customer-facing parent order_number.
-     */
     private function syncDisplayOrderNumber(Order $order): Order
     {
         $rawChildNumber = (string) $order->order_number;

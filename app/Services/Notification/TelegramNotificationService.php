@@ -13,9 +13,6 @@ use Illuminate\Support\Facades\Log;
 
 class TelegramNotificationService
 {
-    /**
-     * Resolve the Telegram bot token dynamically from Platform Settings (Admin Console).
-     */
     public function getBotToken(?string $override = null): ?string
     {
         if (! empty($override)) {
@@ -27,9 +24,6 @@ class TelegramNotificationService
         return $setting !== '' ? $setting : null;
     }
 
-    /**
-     * Resolve the Telegram bot username dynamically from Platform Settings (without leading "@").
-     */
     public function getBotUsername(): ?string
     {
         $setting = ltrim(trim((string) PlatformSetting::get('telegram_bot_username', '')), '@');
@@ -37,9 +31,6 @@ class TelegramNotificationService
         return $setting !== '' ? $setting : null;
     }
 
-    /**
-     * Resolve the Telegram webhook URL dynamically from Platform Settings.
-     */
     public function getWebhookUrl(): ?string
     {
         $setting = trim((string) PlatformSetting::get('telegram_webhook_url', ''));
@@ -47,9 +38,6 @@ class TelegramNotificationService
         return $setting !== '' ? $setting : null;
     }
 
-    /**
-     * Resolve the webhook secret token dynamically from Platform Settings.
-     */
     public function getWebhookSecret(): ?string
     {
         $setting = trim((string) PlatformSetting::get('telegram_webhook_secret', ''));
@@ -57,9 +45,6 @@ class TelegramNotificationService
         return $setting !== '' ? $setting : null;
     }
 
-    /**
-     * Master switch controlled dynamically by Root Admin in Notification Settings.
-     */
     public function isNotificationsEnabled(): bool
     {
         return filter_var(
@@ -68,9 +53,6 @@ class TelegramNotificationService
         );
     }
 
-    /**
-     * Resolve the frontend base URL (no trailing slash).
-     */
     public function getFrontendUrl(): string
     {
         return rtrim((string) config('services.frontend.url', 'https://kovashops.store'), '/');
@@ -81,11 +63,6 @@ class TelegramNotificationService
         return $this->getBotToken() !== null;
     }
 
-    /**
-     * Send a message synchronously via the Telegram Bot API.
-     *
-     * @param  array<string, mixed>|null  $replyMarkup
-     */
     public function sendMessage(
         string $chatId,
         string $message,
@@ -121,7 +98,6 @@ class TelegramNotificationService
                 return true;
             }
 
-            // If the user blocked the bot or deleted the chat, automatically log them out.
             if ($response->status() === 403) {
                 TelegramConnection::where('chat_id', $chatId)
                     ->where('is_active', true)
@@ -148,9 +124,6 @@ class TelegramNotificationService
         }
     }
 
-    /**
-     * Delete a sensitive message (such as a user's password message) from a Telegram chat.
-     */
     public function deleteMessage(string $chatId, int $messageId): void
     {
         $token = $this->getBotToken();
@@ -164,15 +137,9 @@ class TelegramNotificationService
                 'message_id' => $messageId,
             ]);
         } catch (\Throwable) {
-            // Non-fatal if Telegram doesn't permit deleting the message
         }
     }
 
-    /**
-     * Deliver a Telegram notification immediately (no background queue worker required).
-     *
-     * @param  array<string, mixed>|null  $replyMarkup
-     */
     public function dispatchMessage(
         string $chatId,
         string $message,
@@ -182,9 +149,6 @@ class TelegramNotificationService
         return $this->sendMessage($chatId, $message, $botToken, $replyMarkup);
     }
 
-    /**
-     * Determine whether this user connects as an Admin or Seller.
-     */
     public function resolveRoleScope(User $user): string
     {
         $user->loadMissing('roles');
@@ -194,9 +158,6 @@ class TelegramNotificationService
             : TelegramConnection::ROLE_SELLER;
     }
 
-    /**
-     * Link a Telegram chat to a Kova User (Seller or Admin) after in-bot login.
-     */
     public function connectChatToUser(
         User $user,
         string $chatId,
@@ -207,7 +168,6 @@ class TelegramNotificationService
         $roleScope = $this->resolveRoleScope($user);
 
         return DB::transaction(function () use ($user, $chatId, $telegramUserId, $username, $firstName, $roleScope) {
-            // Ensure this chat is not still attached to a different account
             TelegramConnection::where('chat_id', $chatId)
                 ->where('user_id', '!=', $user->id)
                 ->delete();
@@ -228,9 +188,6 @@ class TelegramNotificationService
         });
     }
 
-    /**
-     * Log out a chat from the Telegram bot.
-     */
     public function disconnectByChatId(string $chatId): ?TelegramConnection
     {
         $connection = TelegramConnection::where('chat_id', $chatId)
@@ -247,9 +204,6 @@ class TelegramNotificationService
         return $connection;
     }
 
-    /**
-     * Human-readable role label for Telegram greetings and /status.
-     */
     public function describeUserRole(User $user): string
     {
         $user->loadMissing(['roles', 'store']);
@@ -269,11 +223,6 @@ class TelegramNotificationService
         return 'Store Staff';
     }
 
-    /**
-     * ADMIN-ONLY NOTIFICATION:
-     * Notify logged-in Admins (plus optional legacy fallback admin chat_id) about a new store request.
-     * Sellers NEVER receive store request notifications.
-     */
     public function notifyAdminNewStoreApplication(StoreApplication $application): bool
     {
         if (! $this->isConfigured() || ! $this->isNotificationsEnabled()) {
@@ -318,11 +267,6 @@ class TelegramNotificationService
         return $dispatched;
     }
 
-    /**
-     * SELLER-ONLY NOTIFICATION:
-     * Notify ONLY the logged-in Seller(s) of the specific store about a new order.
-     * Admins and other stores NEVER receive this notification.
-     */
     public function notifyStoreNewOrder(Order $childOrder): bool
     {
         if (! $this->isConfigured() || ! $this->isNotificationsEnabled()) {
@@ -376,19 +320,11 @@ class TelegramNotificationService
         return $dispatched;
     }
 
-    /**
-     * When a Bakong KHQR order is paid, notify ONLY the Seller's store (keeping Seller and Admin notifications strictly separate).
-     */
     public function notifyOrderPaid(Order $childOrder): bool
     {
         return $this->notifyStoreNewOrder($childOrder);
     }
 
-    /**
-     * Register the webhook URL and bot command menu with Telegram.
-     *
-     * @return array{ok: bool, webhook_url: string, webhook: array<string, mixed>, commands: array<string, mixed>, bot: array<string, mixed>|null}
-     */
     public function syncWebhook(?string $webhookUrl = null): array
     {
         $token = $this->getBotToken();
@@ -448,11 +384,6 @@ class TelegramNotificationService
         ];
     }
 
-    /**
-     * Remove the Telegram webhook.
-     *
-     * @return array<string, mixed>
-     */
     public function deleteWebhook(): array
     {
         $token = $this->getBotToken();
@@ -465,11 +396,6 @@ class TelegramNotificationService
             ->json() ?? ['ok' => false];
     }
 
-    /**
-     * Build a Telegram inline keyboard with a single URL button.
-     *
-     * @return array<string, mixed>|null
-     */
     public function buildUrlButton(string $label, string $url): ?array
     {
         if (! str_starts_with($url, 'https://')) {
@@ -485,11 +411,6 @@ class TelegramNotificationService
         ];
     }
 
-    /**
-     * Resolve deduplicated active Telegram chat IDs for logged-in Admins ONLY.
-     *
-     * @return array<int, string>
-     */
     protected function resolveAdminChatIds(): array
     {
         $chatIds = TelegramConnection::active()
@@ -503,9 +424,6 @@ class TelegramNotificationService
             ->map(fn ($id) => (string) $id)
             ->all();
 
-        // Backward-compatible fallback to static platform_settings admin chat ID,
-        // ONLY when that chat_id is not already managed by an in-bot TelegramConnection
-        // (so logging in as a Seller or logging out on that same Telegram account strictly blocks Admin alerts).
         $fallbackAdminChatId = trim((string) PlatformSetting::get('telegram_admin_chat_id', ''));
         if ($fallbackAdminChatId !== '' && ! TelegramConnection::where('chat_id', $fallbackAdminChatId)->exists()) {
             $chatIds[] = $fallbackAdminChatId;
@@ -514,11 +432,6 @@ class TelegramNotificationService
         return array_values(array_unique($chatIds));
     }
 
-    /**
-     * Resolve deduplicated active Telegram chat IDs for logged-in Seller(s) of a specific Store ONLY.
-     *
-     * @return array<int, string>
-     */
     protected function resolveStoreChatIds(int $storeId, int $ownerUserId): array
     {
         $memberUserIds = DB::table('store_members')
@@ -542,8 +455,6 @@ class TelegramNotificationService
                 ->all();
         }
 
-        // Backward-compatible fallback to legacy store_settings telegram_chat_id,
-        // ONLY when that chat_id is not already managed by an in-bot TelegramConnection.
         $legacyStoreChatId = trim((string) DB::table('store_settings')
             ->where('store_id', $storeId)
             ->where('key', 'telegram_chat_id')

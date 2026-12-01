@@ -10,9 +10,6 @@ use Illuminate\Http\Request;
 
 class StoreShippingController extends Controller
 {
-    /**
-     * List all shipping methods for current store.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -23,9 +20,6 @@ class StoreShippingController extends Controller
         return $this->successResponse($methods);
     }
 
-    /**
-     * Create a shipping method with optional province rate overrides.
-     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -70,9 +64,6 @@ class StoreShippingController extends Controller
         return $this->createdResponse($method->load('rates'), 'Shipping method created successfully.');
     }
 
-    /**
-     * Update shipping method.
-     */
     public function update(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -102,9 +93,6 @@ class StoreShippingController extends Controller
         return $this->successResponse($method->load('rates'), 'Shipping method updated successfully.');
     }
 
-    /**
-     * Delete shipping method.
-     */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $store = $request->user()->store;

@@ -13,10 +13,6 @@ class TelegramBotController extends Controller
         protected TelegramNotificationService $telegram
     ) {}
 
-    /**
-     * Root Admin: register/refresh the Telegram webhook URL and bot command menu
-     * using the dynamic settings saved in Admin Console -> Notification Settings.
-     */
     public function syncWebhook(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -27,7 +23,6 @@ class TelegramBotController extends Controller
             return $this->errorResponse('Save your Telegram Bot Token first before syncing the webhook.', null, 422);
         }
 
-        // Priority: explicit request override -> dynamic PlatformSetting telegram_webhook_url -> current HTTPS host -> HTTPS APP_URL
         $targetUrl = $validated['webhook_url'] ?? $this->telegram->getWebhookUrl();
 
         if (! $targetUrl) {

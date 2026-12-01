@@ -18,9 +18,6 @@ class OrderController extends Controller
         protected BakongKhqrService $khqrService
     ) {}
 
-    /**
-     * Customer order list (Parent Orders with children).
-     */
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -34,9 +31,6 @@ class OrderController extends Controller
         return $this->successResponse($orders);
     }
 
-    /**
-     * Show single order with all child store orders and payment status.
-     */
     public function show(string $orderNumberOrId, Request $request): JsonResponse
     {
         $user = $request->user();
@@ -59,9 +53,6 @@ class OrderController extends Controller
         return $this->successResponse($order);
     }
 
-    /**
-     * Cancel an order if it is still pending (optionally restoring items back to cart).
-     */
     public function cancel(int $id, Request $request): JsonResponse
     {
         $user = $request->user();
@@ -92,9 +83,6 @@ class OrderController extends Controller
         );
     }
 
-    /**
-     * Retrieve active KHQR codes for an awaiting-payment order (or regenerate if timed out).
-     */
     public function khqr(string $orderNumberOrId, Request $request): JsonResponse
     {
         $user = $request->user();

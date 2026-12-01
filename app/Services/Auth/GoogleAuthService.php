@@ -18,9 +18,6 @@ class GoogleAuthService
             && ! empty(config('services.google.redirect'));
     }
 
-    /**
-     * Build the Google OAuth 2.0 redirect URL.
-     */
     public function getRedirectUrl(): string
     {
         if (! $this->isConfigured()) {
@@ -33,11 +30,6 @@ class GoogleAuthService
             ->getTargetUrl();
     }
 
-    /**
-     * Complete Google OAuth callback and issue a Sanctum token.
-     *
-     * @return array{user: User, token: string}
-     */
     public function authenticateFromCallback(?string $deviceName = null): array
     {
         if (! $this->isConfigured()) {
@@ -49,11 +41,6 @@ class GoogleAuthService
         return $this->provisionUserAndToken($googleUser, $deviceName ?? 'google-oauth');
     }
 
-    /**
-     * Authenticate using a verified Google OAuth access token.
-     *
-     * @return array{user: User, token: string}
-     */
     public function authenticateFromToken(string $accessToken, ?string $deviceName = null): array
     {
         if (! $this->isConfigured()) {
@@ -65,11 +52,6 @@ class GoogleAuthService
         return $this->provisionUserAndToken($googleUser, $deviceName ?? 'google-auth');
     }
 
-    /**
-     * Find or create a local user from the verified Google profile and issue a Sanctum token.
-     *
-     * @return array{user: User, token: string}
-     */
     protected function provisionUserAndToken(SocialiteUser $googleUser, string $deviceName): array
     {
         $email = strtolower((string) $googleUser->getEmail());

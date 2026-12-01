@@ -21,19 +21,14 @@ class BakongTransactionService
         protected TelegramNotificationService $notificationService
     ) {}
 
-    /**
-     * Complete payment for a verified Bakong transaction (idempotent & concurrency-safe).
-     */
     public function markAsSuccessful(BakongTransaction $transaction, array $verificationData): bool
     {
         return DB::transaction(function () use ($transaction, $verificationData): bool {
             $lockedTransaction = BakongTransaction::lockForUpdate()->find($transaction->id);
             if (! $lockedTransaction || $lockedTransaction->payment_status === 'successful') {
-                return true; // Idempotent check under row lock
+                return true;
             }
 
-            // 0. If this KHQR belongs to a deferred CheckoutSession (no Order created yet),
-            // materialize the real Order right now upon verified Bakong payment!
             if (! $lockedTransaction->child_order_id && $lockedTransaction->checkout_session_id) {
                 $session = CheckoutSession::find($lockedTransaction->checkout_session_id);
                 if ($session) {
@@ -45,7 +40,6 @@ class BakongTransactionService
                 }
             }
 
-            // 1. Update Bakong transaction record
             $lockedTransaction->update([
                 'payment_status' => 'successful',
                 'bakong_hash' => $verificationData['hash'] ?? null,
@@ -53,7 +47,6 @@ class BakongTransactionService
                 'raw_response' => $verificationData['raw'] ?? null,
             ]);
 
-            // 2. Record in generic payment_transactions (idempotent by transaction_reference)
             PaymentTransaction::firstOrCreate(
                 ['transaction_reference' => $lockedTransaction->transaction_reference],
                 [
@@ -69,7 +62,6 @@ class BakongTransactionService
                 ]
             );
 
-            // 3. Update Child Order
             $childOrder = $lockedTransaction->childOrder;
             if ($childOrder && $childOrder->payment_status !== 'paid') {
                 $childOrder->update([
@@ -84,8 +76,6 @@ class BakongTransactionService
                     'notes' => 'Payment successfully verified via official Bakong KHQR (Ref: '.$lockedTransaction->transaction_reference.')',
                 ]);
 
-                // 4. Remove paid items from the customer's shopping cart now that payment is completed
-                // (Skip cart cleanup for direct Buy Now orders so the customer's existing cart stays untouched.)
                 $checkoutSession = $lockedTransaction->checkout_session_id
                     ? CheckoutSession::find($lockedTransaction->checkout_session_id)
                     : null;
@@ -114,10 +104,8 @@ class BakongTransactionService
                     }
                 }
 
-                // 5. Calculate and process commission
                 $this->commissionService->processCommissionForChildOrder($childOrder);
 
-                // 5. Check and update Parent Order
                 $parentOrder = $lockedTransaction->parentOrder;
                 if ($parentOrder) {
                     $allChildren = $parentOrder->children()->get();
@@ -147,7 +135,6 @@ class BakongTransactionService
                     }
                 }
 
-                // 6. Send payment notifications
                 $this->notificationService->notifyOrderPaid($childOrder);
             }
 

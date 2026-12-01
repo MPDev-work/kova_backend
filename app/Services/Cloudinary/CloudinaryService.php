@@ -38,11 +38,6 @@ class CloudinaryService
         return $this->isConfigured;
     }
 
-    /**
-     * Upload an uploaded file or local path to Cloudinary.
-     *
-     * @param  string  $folder  e.g. 'kova/products'
-     */
     public function upload(UploadedFile|string $file, string $folder = 'kova/general', array $options = []): array
     {
         $filePath = $file instanceof UploadedFile ? $file->getRealPath() : $file;
@@ -92,9 +87,6 @@ class CloudinaryService
         ];
     }
 
-    /**
-     * Delete an asset from Cloudinary.
-     */
     public function delete(string $publicId, string $resourceType = 'image'): bool
     {
         if (! $this->isConfigured) {

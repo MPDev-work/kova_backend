@@ -18,9 +18,6 @@ class AdminShippingController extends Controller
         protected OrderService $orderService
     ) {}
 
-    /**
-     * List all global shipping methods, logistics stats, and active shipments across Kova.
-     */
     public function index(Request $request): JsonResponse
     {
         $methods = ShippingMethod::whereNull('store_id')
@@ -83,9 +80,6 @@ class AdminShippingController extends Controller
         ]);
     }
 
-    /**
-     * Create a platform-wide shipping method.
-     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -130,9 +124,6 @@ class AdminShippingController extends Controller
         return $this->createdResponse($method->load('rates'), 'Shipping method created successfully.');
     }
 
-    /**
-     * Update a platform-wide shipping method.
-     */
     public function update(int $id, Request $request): JsonResponse
     {
         $method = ShippingMethod::whereNull('store_id')->findOrFail($id);
@@ -164,9 +155,6 @@ class AdminShippingController extends Controller
         return $this->successResponse($method->load('rates'), 'Shipping method updated successfully.');
     }
 
-    /**
-     * Delete a platform-wide shipping method.
-     */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $method = ShippingMethod::whereNull('store_id')->findOrFail($id);
@@ -178,9 +166,6 @@ class AdminShippingController extends Controller
         return $this->successResponse(null, 'Shipping method deleted.');
     }
 
-    /**
-     * Update shipment tracking, carrier, and delivery status for a child order.
-     */
     public function updateShipment(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([

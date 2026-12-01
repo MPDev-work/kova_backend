@@ -19,9 +19,6 @@ class StoreBakongController extends Controller
         protected BakongService $bakongService
     ) {}
 
-    /**
-     * Get store's Bakong connection status and configuration summary.
-     */
     public function status(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -43,9 +40,6 @@ class StoreBakongController extends Controller
         ]);
     }
 
-    /**
-     * Connect or update store Bakong merchant account details (platform JWT token is managed by Root Admin).
-     */
     public function connect(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -82,9 +76,6 @@ class StoreBakongController extends Controller
         ], 'Bakong merchant details saved and connected successfully.');
     }
 
-    /**
-     * Disconnect Bakong from store.
-     */
     public function disconnect(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -95,9 +86,6 @@ class StoreBakongController extends Controller
         return $this->successResponse(null, 'Bakong payment method disconnected.');
     }
 
-    /**
-     * Enable or disable Bakong payments.
-     */
     public function toggleStatus(Request $request): JsonResponse
     {
         $request->validate(['enabled' => ['required', 'boolean']]);
@@ -110,9 +98,6 @@ class StoreBakongController extends Controller
         ], 'Bakong payment status updated.');
     }
 
-    /**
-     * Renew Bakong API token via official endpoint POST /v1/renew_token.
-     */
     public function renewToken(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -129,9 +114,6 @@ class StoreBakongController extends Controller
             : $this->errorResponse($result['message'], $result, 400);
     }
 
-    /**
-     * Health check of store Bakong connection.
-     */
     public function healthCheck(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -146,9 +128,6 @@ class StoreBakongController extends Controller
         return $this->successResponse($result, 'Bakong connection checked.');
     }
 
-    /**
-     * Store transaction history and statistics.
-     */
     public function transactions(Request $request): JsonResponse
     {
         $store = $request->user()->store;

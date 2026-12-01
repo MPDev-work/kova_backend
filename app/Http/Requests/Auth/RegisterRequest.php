@@ -41,7 +41,6 @@ class RegisterRequest extends FormRequest
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'role' => ['nullable', 'string', 'in:customer,store_owner'],
 
-            // If registering directly as store owner
             'store_name' => ['required_if:role,store_owner', 'nullable', 'string', 'max:255'],
             'store_description' => ['nullable', 'string', 'max:1000'],
             'store_address' => ['nullable', 'string', 'max:255'],

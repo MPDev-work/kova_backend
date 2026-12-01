@@ -11,23 +11,18 @@ use Illuminate\Support\Facades\DB;
 
 class CommissionService
 {
-    /**
-     * Calculate and record platform commission for a paid child order using decimal-safe arithmetic.
-     */
     public function processCommissionForChildOrder(Order $childOrder): ?Commission
     {
         if (! $childOrder->isChild() || ! $childOrder->store_id) {
             return null;
         }
 
-        // Check if commission is enabled globally
         $commissionEnabled = PlatformSetting::get('commission_enabled', true);
         if (! $commissionEnabled) {
             return null;
         }
 
         return DB::transaction(function () use ($childOrder): Commission {
-            // Check if commission already recorded for this child order (under lock)
             $existing = Commission::where('child_order_id', $childOrder->id)->lockForUpdate()->first();
             if ($existing) {
                 return $existing;
@@ -36,10 +31,6 @@ class CommissionService
             $store = $childOrder->store;
             $grossAmount = number_format((float) $childOrder->total_amount, 2, '.', '');
 
-            // Determine effective commission rate:
-            // 1. Store specific override
-            // 2. Category specific override from primary item
-            // 3. Global platform commission percentage
             if ($store && $store->commission_rate !== null) {
                 $commissionRate = number_format((float) $store->commission_rate, 2, '.', '');
             } else {
@@ -51,7 +42,6 @@ class CommissionService
                 }
             }
 
-            // Decimal-safe arithmetic via bcmath with half-up rounding to 2 decimals
             $rawCommission = bcdiv(bcmul($grossAmount, $commissionRate, 6), '100', 6);
             $commissionAmount = $this->roundDecimal($rawCommission, 2);
             $netStoreAmount = bcsub($grossAmount, $commissionAmount, 2);
@@ -70,7 +60,6 @@ class CommissionService
             $currentBalance = $this->getStoreLedgerBalance($childOrder->store_id);
             $balanceAfterRevenue = bcadd($currentBalance, $grossAmount, 2);
 
-            // Record store revenue credit
             FinancialTransaction::create([
                 'store_id' => $childOrder->store_id,
                 'type' => 'order_revenue',
@@ -83,7 +72,6 @@ class CommissionService
 
             $balanceAfterFee = bcsub($balanceAfterRevenue, $commissionAmount, 2);
 
-            // Record platform commission fee debit
             FinancialTransaction::create([
                 'store_id' => $childOrder->store_id,
                 'type' => 'commission_fee',
@@ -98,9 +86,6 @@ class CommissionService
         });
     }
 
-    /**
-     * Record financial ledger adjustment when a refund is approved/processed (full or partial).
-     */
     public function processRefundForChildOrder(Refund $refund): void
     {
         DB::transaction(function () use ($refund): void {
@@ -136,9 +121,6 @@ class CommissionService
         });
     }
 
-    /**
-     * Compute current store ledger balance from financial_transactions using bcmath.
-     */
     public function getStoreLedgerBalance(int $storeId): string
     {
         $sum = FinancialTransaction::where('store_id', $storeId)->sum('amount');
@@ -146,9 +128,6 @@ class CommissionService
         return number_format((float) $sum, 2, '.', '');
     }
 
-    /**
-     * Round a bcmath decimal string half-up to the given scale.
-     */
     protected function roundDecimal(string $number, int $precision = 2): string
     {
         $factor = '0.'.str_repeat('0', $precision).'5';

@@ -34,9 +34,6 @@ class UserNotification extends Model
         return $this->belongsTo(User::class);
     }
 
-    /**
-     * Helper to push a notification to a specific user.
-     */
     public static function notifyUser(
         int $userId,
         string $type,

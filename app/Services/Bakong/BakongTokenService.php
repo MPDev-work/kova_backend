@@ -15,9 +15,6 @@ class BakongTokenService
         protected BakongService $bakongService
     ) {}
 
-    /**
-     * Connect and save store Bakong credentials.
-     */
     public function connectStoreBakong(
         Store $store,
         string $bakongAccountId,
@@ -27,7 +24,6 @@ class BakongTokenService
         string $merchantCity = 'Phnom Penh',
         ?string $merchantCategoryCode = null
     ): BakongAccount {
-        // Find or create BakongAccount for store (platform token is managed centrally by Root Admin)
         $bakongAccount = BakongAccount::firstOrNew(['store_id' => $store->id]);
         $bakongAccount->bakong_account_id = trim($bakongAccountId);
         if ($registeredEmail !== null && trim($registeredEmail) !== '') {
@@ -47,7 +43,6 @@ class BakongTokenService
         $bakongAccount->last_checked_at = now();
         $bakongAccount->save();
 
-        // Update or create store payment configuration
         StorePaymentConfiguration::updateOrCreate(
             ['store_id' => $store->id],
             [
@@ -61,9 +56,6 @@ class BakongTokenService
         return $bakongAccount;
     }
 
-    /**
-     * Disconnect Bakong from a store.
-     */
     public function disconnectStoreBakong(Store $store): bool
     {
         $account = $store->bakongAccount;
@@ -82,9 +74,6 @@ class BakongTokenService
         return true;
     }
 
-    /**
-     * Toggle Bakong payment enabled/disabled.
-     */
     public function togglePaymentStatus(Store $store, bool $enabled): bool
     {
         $config = StorePaymentConfiguration::firstOrCreate(
@@ -97,9 +86,6 @@ class BakongTokenService
         return $config->save();
     }
 
-    /**
-     * Renew Bakong API token via official endpoint POST /v1/renew_token.
-     */
     public function renewToken(BakongAccount $account): array
     {
         $url = $this->bakongService->getApiUrl().'/v1/renew_token';
@@ -148,9 +134,6 @@ class BakongTokenService
         }
     }
 
-    /**
-     * Check connection health for store Bakong account.
-     */
     public function checkConnectionHealth(BakongAccount $account): array
     {
         $token = $this->bakongService->resolveEffectiveToken($account);

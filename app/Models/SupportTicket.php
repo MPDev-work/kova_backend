@@ -92,7 +92,6 @@ class SupportTicket extends Model
             return $this->staff_last_read_at === null || $this->created_at->gt($this->staff_last_read_at);
         }
 
-        // Customer viewer: only unread when staff sent the latest reply
         if (! $latest || ! $latest->is_admin_reply) {
             return false;
         }
@@ -125,7 +124,6 @@ class SupportTicket extends Model
                 $peerLastActive = $owner->last_active_at?->toISOString();
             }
         } else {
-            // Platform support (Kova Support): active if any admin is currently online
             $latestAdminActive = User::whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'root_admin']))
                 ->max('last_active_at');
             if ($latestAdminActive) {
@@ -151,11 +149,6 @@ class SupportTicket extends Model
         self::markNotificationsReadForUser((int) $viewer->id, [$this->id]);
     }
 
-    /**
-     * Mark unread message notifications for specific ticket IDs as read for a user.
-     *
-     * @param  array<int, int>  $ticketIds
-     */
     public static function markNotificationsReadForUser(int $userId, array $ticketIds): void
     {
         $ids = array_values(array_unique(array_map('intval', $ticketIds)));
@@ -181,9 +174,6 @@ class SupportTicket extends Model
         }
     }
 
-    /**
-     * Delete all Cloudinary media attachments associated with this conversation before hard deletion.
-     */
     public function cleanupAttachments(MediaService $mediaService): void
     {
         $urls = [];

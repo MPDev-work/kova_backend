@@ -10,9 +10,6 @@ use Illuminate\Support\Facades\DB;
 
 class StoreFollowerController extends Controller
 {
-    /**
-     * List followers of the authenticated seller's store with follower stats.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;

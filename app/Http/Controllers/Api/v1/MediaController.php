@@ -15,9 +15,6 @@ class MediaController extends Controller
         protected MediaService $mediaService
     ) {}
 
-    /**
-     * Upload one or multiple media files to Cloudinary.
-     */
     public function upload(Request $request): JsonResponse
     {
         $folder = (string) $request->input('folder', 'products');
@@ -29,7 +26,7 @@ class MediaController extends Controller
         };
 
         $request->validate([
-            'file' => ['required_without:files', 'file', $allowedMimes, 'max:'.MediaService::MAX_UPLOAD_KB], // max 20MB
+            'file' => ['required_without:files', 'file', $allowedMimes, 'max:'.MediaService::MAX_UPLOAD_KB],
             'files' => ['nullable', 'array', 'max:10'],
             'files.*' => ['file', $allowedMimes, 'max:'.MediaService::MAX_UPLOAD_KB],
             'folder' => ['nullable', 'string', 'in:users,stores,products,categories,reviews,documents,messages,branding'],
@@ -43,14 +40,12 @@ class MediaController extends Controller
         $preset = (string) ($request->input('preset') ?: ($folder === 'users' ? 'avatar' : 'standard'));
         $user = $request->user();
 
-        // Only admins may upload into global categories/branding folders
         if (in_array($folder, ['categories', 'branding'], true) && ! $user->isAdmin()) {
             return $this->errorResponse('Unauthorized to upload media to this folder.', null, 403);
         }
 
         $storeId = $request->input('store_id') ? (int) $request->input('store_id') : null;
 
-        // Check store ownership if store_id passed
         if ($storeId !== null && ! $user->isAdmin()) {
             if (! $user->store || $user->store->id !== $storeId) {
                 return $this->errorResponse('Unauthorized to upload media for this store.', null, 403);
@@ -60,7 +55,6 @@ class MediaController extends Controller
         }
 
         try {
-            // Single file upload
             if ($request->hasFile('file')) {
                 $media = $this->mediaService->uploadMedia(
                     $request->file('file'),
@@ -73,7 +67,6 @@ class MediaController extends Controller
                 return $this->createdResponse($media, 'Image uploaded successfully.');
             }
 
-            // Multiple files upload
             if ($request->hasFile('files')) {
                 $uploaded = [];
                 foreach ($request->file('files') as $file) {
@@ -101,9 +94,6 @@ class MediaController extends Controller
         return $this->errorResponse('No file uploaded.', null, 422);
     }
 
-    /**
-     * Delete media asset from Cloudinary and database (runs cloud cleanup in the background).
-     */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $media = Media::findOrFail($id);
@@ -113,10 +103,6 @@ class MediaController extends Controller
         return $this->successResponse(null, 'Image deletion scheduled.');
     }
 
-    /**
-     * Schedule background Cloudinary cleanup for abandoned/unsaved media uploads
-     * (e.g. when a seller cancels adding or editing a product after uploading photos).
-     */
     public function cleanup(Request $request): JsonResponse
     {
         $validated = $request->validate([

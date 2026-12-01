@@ -45,7 +45,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
 
         Sanctum::actingAs($owner);
 
-        // Single image upload
         $img = UploadedFile::fake()->create('photo.jpg', 200, 'image/jpeg');
         $uploadResp = $this->postJson('/api/v1/media/upload', [
             'file' => $img,
@@ -61,10 +60,8 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
             'resource_type' => 'image',
         ]);
 
-        // Credentials never appear in response
         $this->assertStringNotContainsString('api_secret', $uploadResp->getContent());
 
-        // Multiple images upload
         $this->postJson('/api/v1/media/upload', [
             'files' => [
                 UploadedFile::fake()->create('a.png', 100, 'image/png'),
@@ -74,7 +71,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         ])->assertStatus(201)
             ->assertJsonCount(2, 'data');
 
-        // Video upload
         $video = UploadedFile::fake()->create('promo.mp4', 500, 'video/mp4');
         $this->postJson('/api/v1/media/upload', [
             'file' => $video,
@@ -82,7 +78,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         ])->assertStatus(201)
             ->assertJsonPath('data.resource_type', 'video');
 
-        // Disallowed dangerous file formats (.php, .svg, .html) rejected 422
         $phpFile = UploadedFile::fake()->create('shell.php', 10, 'application/x-php');
         $this->postJson('/api/v1/media/upload', [
             'file' => $phpFile,
@@ -95,13 +90,11 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
             'folder' => 'products',
         ])->assertStatus(422);
 
-        // Non-admin blocked from uploading into global categories/brands folders
         $this->postJson('/api/v1/media/upload', [
             'file' => UploadedFile::fake()->create('cat.jpg', 50, 'image/jpeg'),
             'folder' => 'categories',
         ])->assertStatus(403);
 
-        // Owner deletes own media
         $this->deleteJson("/api/v1/media/{$mediaId}")->assertStatus(200);
         $this->assertSoftDeleted('media', ['id' => $mediaId]);
     }
@@ -147,7 +140,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
             'is_verified' => true,
         ]);
 
-        // Public endpoints
         $this->getJson('/api/v1/settings')->assertStatus(200)->assertJsonPath('data.site_name', 'Kova Global');
         $this->getJson('/api/v1/stores')->assertStatus(200)->assertJsonCount(1, 'data.data');
         $this->getJson("/api/v1/stores/{$store->slug}")->assertStatus(200)->assertJsonPath('data.name', 'Tech Hub');
@@ -160,7 +152,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
 
         Sanctum::actingAs($owner);
 
-        // Store profile, branding, settings, dashboard
         $this->getJson('/api/v1/store-owner/profile')->assertStatus(200);
         $this->putJson('/api/v1/store-owner/profile', ['description' => 'Best gadgets'])->assertStatus(200);
         $this->postJson('/api/v1/store-owner/branding', [
@@ -172,7 +163,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         ])->assertStatus(200);
         $this->getJson('/api/v1/store-owner/dashboard')->assertStatus(200);
 
-        // Product validation: negative price, negative stock, duplicate variant SKU rejected
         $this->postJson('/api/v1/store-owner/products', [
             'name' => 'Bad Product',
             'sku' => 'BAD-1',
@@ -195,7 +185,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
             ],
         ])->assertStatus(422);
 
-        // Valid product create, show, update (invalid discount rejected, valid succeeds)
         $prodResp = $this->postJson('/api/v1/store-owner/products', [
             'name' => 'Pro Mouse',
             'sku' => 'MOUSE-01',
@@ -213,11 +202,9 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         $this->putJson("/api/v1/store-owner/products/{$productId}", ['discount_price' => 60.00])->assertStatus(422);
         $this->putJson("/api/v1/store-owner/products/{$productId}", ['discount_price' => 45.00])->assertStatus(200);
 
-        // Public product show & related
         $this->getJson("/api/v1/products/{$productId}")->assertStatus(200);
         $this->getJson("/api/v1/products/{$productId}/related")->assertStatus(200);
 
-        // Inventory adjust: negative resulting stock rejected 422, valid restock succeeds
         $this->postJson('/api/v1/store-owner/inventory/adjust', [
             'product_id' => $productId,
             'quantity_change' => -50,
@@ -232,7 +219,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
             ->assertJsonPath('data.current_stock', 15);
         $this->getJson('/api/v1/store-owner/inventory/movements')->assertStatus(200);
 
-        // Shipping CRUD + public storeMethods
         $shipResp = $this->postJson('/api/v1/store-owner/shipping', [
             'name' => 'Weight Express',
             'calculation_type' => 'weight_based',
@@ -249,7 +235,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         $this->putJson("/api/v1/store-owner/shipping/{$shipId}", ['base_cost' => 3.00])->assertStatus(200);
         $this->getJson("/api/v1/shipping/stores/{$store->id}/methods")->assertStatus(200)->assertJsonCount(1, 'data');
 
-        // Promotions CRUD + free_shipping NO double-discount + percentage > 100 rejected + per_customer_limit
         $this->postJson('/api/v1/store-owner/promotions', [
             'code' => 'OVER100',
             'name' => 'Invalid %',
@@ -273,14 +258,12 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         $this->getJson('/api/v1/store-owner/promotions')->assertStatus(200);
         $this->putJson("/api/v1/store-owner/promotions/{$promoId}", ['name' => 'Updated Free Shipping'])->assertStatus(200);
 
-        // Validate coupon (case-insensitive)
         $this->postJson('/api/v1/promotions/validate', [
             'code' => 'freeship',
             'subtotal' => 45.00,
             'store_id' => $store->id,
         ])->assertStatus(200);
 
-        // Checkout with free_shipping coupon: price $45 + shipping ($3 + 0.5kg * $4 = $5) - discount $5 = $45 (NOT $40!)
         $customer = User::factory()->create();
         $customer->roles()->attach(Role::where('slug', 'customer')->first()->id);
         Sanctum::actingAs($customer);
@@ -298,7 +281,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         $this->assertEquals(5.00, (float) $checkout->json('data.order.discount_amount'));
         $this->assertEquals(45.00, (float) $checkout->json('data.order.total_amount'));
 
-        // Reusing same single-use per_customer_limit coupon must fail (422)
         $this->postJson('/api/v1/cart/items', ['product_id' => $productId, 'quantity' => 1])->assertStatus(200);
         $this->postJson('/api/v1/checkout', [
             'shipping_address' => ['full_name' => 'Buyer', 'phone' => '012', 'address_line_1' => 'St 1', 'province' => 'Phnom Penh'],
@@ -306,7 +288,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
             'coupon_code' => 'FREESHIP',
         ])->assertStatus(422);
 
-        // Delete shipping & promotion as owner
         Sanctum::actingAs($owner);
         $this->deleteJson("/api/v1/store-owner/shipping/{$shipId}")->assertStatus(200);
         $this->deleteJson("/api/v1/store-owner/promotions/{$promoId}")->assertStatus(200);
@@ -331,7 +312,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         $customer = User::factory()->create();
         $customer->roles()->attach(Role::where('slug', 'customer')->first()->id);
 
-        // Paid order for verified purchase badge
         $order = Order::create([
             'user_id' => $customer->id,
             'store_id' => $store->id,
@@ -357,7 +337,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
 
         Sanctum::actingAs($customer);
 
-        // Submit review -> verified purchase = true
         $this->postJson('/api/v1/reviews', [
             'product_id' => $product->id,
             'rating' => 5,
@@ -369,7 +348,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         $this->getJson("/api/v1/reviews/products/{$product->id}")->assertStatus(200)->assertJsonPath('data.stats.total_reviews', 1);
         $this->getJson('/api/v1/customer/reviews')->assertStatus(200)->assertJsonCount(1, 'data.data');
 
-        // Customer addresses CRUD
         $addrResp = $this->postJson('/api/v1/customer/addresses', [
             'type' => 'shipping',
             'full_name' => 'Dara',
@@ -382,7 +360,6 @@ class CloudinaryMediaAndCatalogEndpointsTest extends TestCase
         $this->getJson('/api/v1/customer/addresses')->assertStatus(200)->assertJsonCount(1, 'data');
         $this->deleteJson("/api/v1/customer/addresses/{$addrId}")->assertStatus(200);
 
-        // Customer support tickets CRUD + reply
         $ticketResp = $this->postJson('/api/v1/customer/tickets', [
             'subject' => 'Delivery Inquiry',
             'message' => 'When will my package arrive?',

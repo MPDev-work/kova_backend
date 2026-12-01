@@ -13,12 +13,10 @@ class OrderPolicy
             return true;
         }
 
-        // Customer can view their own orders
         if ($order->user_id === $user->id) {
             return true;
         }
 
-        // Store owner can only view orders containing items from their store
         if ($user->store) {
             if ($order->isChild() && $order->store_id === $user->store->id) {
                 return true;
@@ -37,7 +35,6 @@ class OrderPolicy
             return true;
         }
 
-        // Store owner can update their own child order
         if ($user->store && $order->isChild() && $order->store_id === $user->store->id) {
             return true;
         }

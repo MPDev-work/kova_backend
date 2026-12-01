@@ -15,7 +15,7 @@ return new class extends Migration
         Schema::create('user_verification_codes', function (Blueprint $table) {
             $table->id();
             $table->foreignId('user_id')->constrained('users')->cascadeOnDelete();
-            $table->string('channel', 16); // 'email' | 'phone'
+            $table->string('channel', 16);
             $table->string('target', 255);
             $table->string('code_hash', 255);
             $table->timestamp('expires_at');

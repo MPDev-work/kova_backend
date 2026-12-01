@@ -74,13 +74,12 @@ class StoreManagementAndIsolationTest extends TestCase
             'user_id' => $owner->id,
             'name' => 'Pending Boutique',
             'slug' => 'pending-boutique',
-            'status' => 'pending', // Not yet approved
+            'status' => 'pending',
         ]);
 
         Sanctum::actingAs($owner);
 
         $response = $this->getJson('/api/v1/store-owner/dashboard');
-        // dump($response->json());
 
         $response->assertStatus(403)
             ->assertJsonPath('success', false)
@@ -94,7 +93,6 @@ class StoreManagementAndIsolationTest extends TestCase
             'slug' => 'gadgets',
         ]);
 
-        // Store 1 (Owner 1)
         $owner1 = User::factory()->create();
         $owner1->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
         $store1 = Store::create([
@@ -115,7 +113,6 @@ class StoreManagementAndIsolationTest extends TestCase
             'status' => 'published',
         ]);
 
-        // Store 2 (Owner 2)
         $owner2 = User::factory()->create();
         $owner2->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
         $owner2->refresh();
@@ -126,7 +123,6 @@ class StoreManagementAndIsolationTest extends TestCase
             'status' => 'approved',
         ]);
 
-        // Owner 2 tries to access Owner 1's product via Store Product Controller
         Sanctum::actingAs($owner2);
 
         $showResponse = $this->getJson("/api/v1/store-owner/products/{$product1->id}");
@@ -140,7 +136,6 @@ class StoreManagementAndIsolationTest extends TestCase
         $deleteResponse = $this->deleteJson("/api/v1/store-owner/products/{$product1->id}");
         $deleteResponse->assertStatus(404);
 
-        // Assert product 1 remains untouched
         $this->assertDatabaseHas('products', [
             'id' => $product1->id,
             'name' => 'Store 1 Drone',

@@ -17,9 +17,6 @@ class ReviewController extends Controller
     public function __construct(
         protected MediaService $mediaService
     ) {}
-    /**
-     * Get approved reviews for a product.
-     */
     public function productReviews(int $productId, Request $request): JsonResponse
     {
         $reviews = Review::where('product_id', $productId)
@@ -39,9 +36,6 @@ class ReviewController extends Controller
         ]);
     }
 
-    /**
-     * Submit a review.
-     */
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -80,7 +74,6 @@ class ReviewController extends Controller
             }
         }
 
-        // Fallback: check if user purchased this product with any paid/completed order
         if (! $purchasedItem) {
             $purchasedItem = OrderItem::where('product_id', $product->id)
                 ->whereHas('order', function ($q) use ($user) {
@@ -105,7 +98,7 @@ class ReviewController extends Controller
             'title' => $validated['title'] ?? null,
             'comment' => $validated['comment'],
             'is_verified_purchase' => $isVerified,
-            'status' => 'approved', // or pending moderation
+            'status' => 'approved',
         ]);
 
         if (! empty($validated['image_urls'])) {
@@ -123,9 +116,6 @@ class ReviewController extends Controller
         );
     }
 
-    /**
-     * Delete a customer's own product review.
-     */
     public function destroy(int $id, Request $request): JsonResponse
     {
         $review = Review::where('user_id', $request->user()->id)

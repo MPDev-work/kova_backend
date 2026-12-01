@@ -9,9 +9,6 @@ use Illuminate\Http\Request;
 
 class CategoryController extends Controller
 {
-    /**
-     * Get global category tree.
-     */
     public function index(Request $request): JsonResponse
     {
         $categories = Category::active()
@@ -23,9 +20,6 @@ class CategoryController extends Controller
         return $this->successResponse($categories);
     }
 
-    /**
-     * Show single category details.
-     */
     public function show(string $slugOrId): JsonResponse
     {
         $category = Category::active()

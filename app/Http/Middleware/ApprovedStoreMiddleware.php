@@ -8,9 +8,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ApprovedStoreMiddleware
 {
-    /**
-     * Handle an incoming request.
-     */
     public function handle(Request $request, Closure $next): Response
     {
         $user = $request->user();
@@ -22,7 +19,6 @@ class ApprovedStoreMiddleware
             ], 401);
         }
 
-        // Root administrators bypass store approval check
         if ($user->isAdmin()) {
             return $next($request);
         }

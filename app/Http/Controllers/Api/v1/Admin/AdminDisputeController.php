@@ -16,9 +16,6 @@ class AdminDisputeController extends Controller
         protected CommissionService $commissionService
     ) {}
 
-    /**
-     * List all customer/store refund disputes.
-     */
     public function index(Request $request): JsonResponse
     {
         $query = Dispute::with(['refund.childOrder', 'store:id,name', 'user:id,name,email']);
@@ -32,9 +29,6 @@ class AdminDisputeController extends Controller
         return $this->successResponse($disputes);
     }
 
-    /**
-     * View single dispute detail.
-     */
     public function show(int $id): JsonResponse
     {
         $dispute = Dispute::with(['refund.childOrder', 'store', 'user', 'resolver'])
@@ -43,9 +37,6 @@ class AdminDisputeController extends Controller
         return $this->successResponse($dispute);
     }
 
-    /**
-     * Resolve a dispute.
-     */
     public function resolve(int $id, Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -64,7 +55,6 @@ class AdminDisputeController extends Controller
                 'resolved_at' => now(),
             ]);
 
-            // If resolved in favor of customer, update refund status and record financial ledger adjustment
             if ($validated['status'] === 'resolved_customer' && $dispute->refund) {
                 $dispute->refund->update([
                     'status' => 'admin_approved',

@@ -9,9 +9,6 @@ use Illuminate\Http\Request;
 
 class StoreFollowController extends Controller
 {
-    /**
-     * List all approved stores followed by the authenticated user.
-     */
     public function index(Request $request): JsonResponse
     {
         $stores = $request->user()
@@ -30,9 +27,6 @@ class StoreFollowController extends Controller
         return $this->successResponse($stores);
     }
 
-    /**
-     * Follow a store.
-     */
     public function follow(Request $request, string $slugOrId): JsonResponse
     {
         $store = Store::where('status', 'approved')
@@ -52,9 +46,6 @@ class StoreFollowController extends Controller
         ], "Following {$store->name}.");
     }
 
-    /**
-     * Unfollow a store.
-     */
     public function unfollow(Request $request, string $slugOrId): JsonResponse
     {
         $store = Store::where(function ($query) use ($slugOrId) {

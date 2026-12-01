@@ -9,9 +9,6 @@ use Illuminate\Http\Request;
 
 class AdminAuditLogController extends Controller
 {
-    /**
-     * View platform audit logs.
-     */
     public function index(Request $request): JsonResponse
     {
         $query = AuditLog::with(['user:id,name,email', 'store:id,name']);

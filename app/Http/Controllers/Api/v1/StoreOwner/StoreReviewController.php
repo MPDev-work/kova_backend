@@ -9,9 +9,6 @@ use Illuminate\Http\Request;
 
 class StoreReviewController extends Controller
 {
-    /**
-     * List customer reviews for this seller's store with rating stats.
-     */
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;

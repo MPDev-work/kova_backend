@@ -16,9 +16,6 @@ class ShippingController extends Controller
         protected ShippingService $shippingService
     ) {}
 
-    /**
-     * List all active provinces/cities.
-     */
     public function provinces(): JsonResponse
     {
         $provinces = Province::where('is_active', true)->orderBy('name')->get();
@@ -26,9 +23,6 @@ class ShippingController extends Controller
         return $this->successResponse($provinces);
     }
 
-    /**
-     * Get platform shipping options available for checkout (managed by Root Admin).
-     */
     public function storeMethods(int $storeId, Request $request): JsonResponse
     {
         $store = Store::where('status', 'approved')->findOrFail($storeId);

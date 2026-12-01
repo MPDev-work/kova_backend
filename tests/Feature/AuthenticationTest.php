@@ -96,20 +96,17 @@ class AuthenticationTest extends TestCase
 
         $token = $loginResponse->json('data.token');
 
-        // Access authenticated endpoint
         $meResponse = $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/v1/auth/me');
 
         $meResponse->assertStatus(200)
             ->assertJsonPath('data.email', 'testuser@kovaglobal.com');
 
-        // Logout
         $logoutResponse = $this->withHeader('Authorization', 'Bearer '.$token)
             ->postJson('/api/v1/auth/logout');
 
         $logoutResponse->assertStatus(200);
 
-        // Token should now be invalid
         app('auth')->forgetGuards();
         $afterLogout = $this->withHeader('Authorization', 'Bearer '.$token)
             ->getJson('/api/v1/auth/me');

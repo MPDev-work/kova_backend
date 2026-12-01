@@ -18,6 +18,5 @@ return new class extends Migration
 
     public function down(): void
     {
-        // Managed in .env (BAKONG_ENVIRONMENT and BAKONG_API_URL)
     }
 };
