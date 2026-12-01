@@ -24,7 +24,11 @@ class SitemapController extends Controller
 
     protected function buildXml(): string
     {
-        $baseUrl = rtrim((string) config('services.frontend.url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
+        $configured = rtrim((string) config('services.frontend.url', env('FRONTEND_URL', 'https://www.kovashops.store')), '/');
+        if (app()->environment('production') && ($configured === '' || str_contains($configured, 'localhost') || str_contains($configured, '127.0.0.1'))) {
+            $configured = 'https://www.kovashops.store';
+        }
+        $baseUrl = $configured;
         $today = now()->toAtomString();
 
         $entries = [

@@ -14,4 +14,4 @@ Disallow: /reset-password
 Disallow: /help/contact
 Disallow: /help/tickets
 
-Sitemap: /sitemap.xml
+Sitemap: https://www.kovashops.store/sitemap.xml
