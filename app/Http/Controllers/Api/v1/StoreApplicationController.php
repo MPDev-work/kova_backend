@@ -127,10 +127,13 @@ class StoreApplicationController extends Controller
                 'data' => ['store_id' => $store->id],
             ]);
 
-            try {
-                Mail::to($user->email)->send(new StoreApprovedWelcomeMail($user, $store));
-            } catch (\Throwable $e) {
-                Log::warning('Auto-approved store welcome email failed: '.$e->getMessage());
+            $welcomeEmailRecipient = $user->email ?: $application->email;
+            if (! empty($welcomeEmailRecipient)) {
+                try {
+                    Mail::to($welcomeEmailRecipient)->send(new StoreApprovedWelcomeMail($user, $store));
+                } catch (\Throwable $e) {
+                    Log::warning('Auto-approved store welcome email failed: '.$e->getMessage());
+                }
             }
         } else {
             $customerRole = Role::where('slug', 'customer')->first();

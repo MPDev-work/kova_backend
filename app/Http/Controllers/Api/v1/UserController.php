@@ -103,7 +103,11 @@ class UserController extends Controller
             if ($user->email_verified_at !== null) {
                 return $this->successResponse(['already_verified' => true], 'Email address is already verified.');
             }
-            $target = $user->email;
+            $email = trim((string) ($user->email ?? ''));
+            if ($email === '') {
+                return $this->errorResponse('Please add an email address first in Account Security.', null, 422);
+            }
+            $target = $email;
         } else {
             $phoneInput = array_key_exists('phone', $validated) && trim((string) $validated['phone']) !== ''
                 ? trim((string) $validated['phone'])
@@ -324,19 +328,17 @@ class UserController extends Controller
         $rawValue = trim($validated['value']);
         $codeChannel = $channel === 'email' ? 'change_email' : 'change_phone';
 
-        $currentEmail = strtolower(trim((string) $user->email));
+        $currentEmail = strtolower(trim((string) ($user->email ?? '')));
+        $hasCurrentEmail = $currentEmail !== '' && (bool) filter_var($currentEmail, FILTER_VALIDATE_EMAIL);
 
         if ($channel === 'email') {
-            if ($currentEmail === '' || ! filter_var($currentEmail, FILTER_VALIDATE_EMAIL)) {
-                return $this->errorResponse('Your account does not have a valid current email address to receive the verification code.', null, 422);
-            }
             $newEmail = strtolower($rawValue);
             if (! filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
                 return $this->errorResponse('Please enter a valid email address.', [
                     'value' => ['Please enter a valid email address.'],
                 ], 422);
             }
-            if ($newEmail === $currentEmail) {
+            if ($hasCurrentEmail && $newEmail === $currentEmail) {
                 return $this->errorResponse('This is already your current email address.', [
                     'value' => ['Please enter a different email address.'],
                 ], 422);
@@ -389,12 +391,21 @@ class UserController extends Controller
             'updated_at' => now(),
         ]);
 
+        $emailDeliveryTarget = $hasCurrentEmail ? $currentEmail : $target;
+
         if ($channel === 'email') {
             try {
+                $body = $hasCurrentEmail
+                    ? "Your Kova email change verification code is: {$code}\n\nEnter this code to confirm changing your email address from {$currentEmail} to {$target}. If you did not request this change, please secure your account immediately. This code expires in 10 minutes."
+                    : "Your Kova email verification code is: {$code}\n\nEnter this code to add {$target} to your Kova account. This code expires in 10 minutes.";
+                $subject = $hasCurrentEmail
+                    ? 'Confirm your Kova email address change'
+                    : 'Verify your Kova email address';
+
                 Mail::raw(
-                    "Your Kova email change verification code is: {$code}\n\nEnter this code to confirm changing your email address from {$currentEmail} to {$target}. If you did not request this change, please secure your account immediately. This code expires in 10 minutes.",
-                    function ($message) use ($currentEmail) {
-                        $message->to($currentEmail)->subject('Confirm your Kova email address change');
+                    $body,
+                    function ($message) use ($emailDeliveryTarget, $subject) {
+                        $message->to($emailDeliveryTarget)->subject($subject);
                     }
                 );
             } catch (\Throwable $e) {
@@ -416,7 +427,7 @@ class UserController extends Controller
             }
         }
 
-        $sentTo = $channel === 'email' ? $currentEmail : $target;
+        $sentTo = $channel === 'email' ? $emailDeliveryTarget : $target;
 
         return $this->successResponse([
             'channel' => $channel,

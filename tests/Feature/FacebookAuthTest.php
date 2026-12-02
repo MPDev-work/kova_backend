@@ -155,7 +155,7 @@ class FacebookAuthTest extends TestCase
             ->assertJsonPath('success', false);
     }
 
-    public function test_facebook_auth_rejects_new_account_without_email_and_exposes_settings_flag(): void
+    public function test_facebook_auth_allows_account_without_email_and_exposes_settings_flag(): void
     {
         $socialUser = Mockery::mock(SocialiteUser::class);
         $socialUser->shouldReceive('getId')->andReturn('fb-no-email-1');
@@ -164,15 +164,34 @@ class FacebookAuthTest extends TestCase
         $socialUser->shouldReceive('getAvatar')->andReturn(null);
 
         $provider = Mockery::mock('Laravel\Socialite\Two\FacebookProvider');
-        $provider->shouldReceive('stateless')->once()->andReturnSelf();
-        $provider->shouldReceive('fields')->with(['name', 'email', 'picture.width(500)'])->once()->andReturnSelf();
-        $provider->shouldReceive('userFromToken')->with('no-email-token')->once()->andReturn($socialUser);
-        Socialite::shouldReceive('driver')->with('facebook')->once()->andReturn($provider);
+        $provider->shouldReceive('stateless')->twice()->andReturnSelf();
+        $provider->shouldReceive('fields')->with(['name', 'email', 'picture.width(500)'])->twice()->andReturnSelf();
+        $provider->shouldReceive('userFromToken')->with('no-email-token')->twice()->andReturn($socialUser);
+        Socialite::shouldReceive('driver')->with('facebook')->twice()->andReturn($provider);
 
-        $this->postJson('/api/v1/auth/facebook', [
+        $firstResponse = $this->postJson('/api/v1/auth/facebook', [
             'token' => 'no-email-token',
-        ])->assertStatus(422)
-            ->assertJsonPath('success', false);
+        ]);
+
+        $firstResponse->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.user.name', 'No Email User')
+            ->assertJsonPath('data.user.email', null);
+
+        $this->assertDatabaseHas('users', [
+            'facebook_id' => 'fb-no-email-1',
+            'email' => null,
+            'status' => 'active',
+        ]);
+
+        // Repeat login with same Facebook ID reuses existing user without duplicating
+        $secondResponse = $this->postJson('/api/v1/auth/facebook', [
+            'token' => 'no-email-token',
+        ]);
+        $secondResponse->assertStatus(200)
+            ->assertJsonPath('data.user.id', $firstResponse->json('data.user.id'));
+
+        $this->assertSame(1, User::where('facebook_id', 'fb-no-email-1')->count());
 
         $this->getJson('/api/v1/settings')
             ->assertStatus(200)

@@ -80,20 +80,13 @@ class FacebookAuthService
         }
 
         if (! $user) {
-            if ($email === '') {
-                throw new RuntimeException(
-                    'Facebook did not provide an email address for this account. Please allow email access on Facebook or sign in with your email/phone.',
-                    422
-                );
-            }
-
             $user = User::create([
                 'name' => $name,
-                'email' => $email,
+                'email' => $email !== '' ? $email : null,
                 'facebook_id' => $facebookId,
                 'avatar' => $avatar,
                 'status' => 'active',
-                'email_verified_at' => now(),
+                'email_verified_at' => $email !== '' ? now() : null,
             ]);
 
             $customerRole = Role::where('slug', 'customer')->first();
@@ -131,10 +124,20 @@ class FacebookAuthService
             if (empty($user->facebook_id)) {
                 $user->facebook_id = $facebookId;
             }
+            if (empty($user->email) && $email !== '') {
+                $emailTaken = User::withTrashed()
+                    ->where('email', $email)
+                    ->where('id', '!=', $user->id)
+                    ->exists();
+                if (! $emailTaken) {
+                    $user->email = $email;
+                    $user->email_verified_at = now();
+                }
+            }
             if ($avatar && empty($user->avatar)) {
                 $user->avatar = $avatar;
             }
-            if ($email !== '' && ! $user->email_verified_at) {
+            if (! empty($user->email) && $email !== '' && ! $user->email_verified_at) {
                 $user->email_verified_at = now();
             }
             $user->save();

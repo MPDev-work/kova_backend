@@ -120,17 +120,20 @@ class AdminStoreApplicationController extends Controller
 
         $sellerUser = $application->user;
         if ($sellerUser && $approvedStore) {
-            try {
-                $mail = Mail::to($sellerUser->email);
-                if (! empty($application->email) && strtolower($application->email) !== strtolower($sellerUser->email)) {
-                    $mail->cc($application->email);
+            $primaryRecipient = $sellerUser->email ?: $application->email;
+            if (! empty($primaryRecipient)) {
+                try {
+                    $mail = Mail::to($primaryRecipient);
+                    if (! empty($application->email) && strtolower($application->email) !== strtolower($primaryRecipient)) {
+                        $mail->cc($application->email);
+                    }
+                    $mail->send(new StoreApprovedWelcomeMail($sellerUser, $approvedStore));
+                } catch (\Throwable $e) {
+                    Log::warning('Store approval welcome email failed: '.$e->getMessage(), [
+                        'application_id' => $application->id,
+                        'user_id' => $sellerUser->id,
+                    ]);
                 }
-                $mail->send(new StoreApprovedWelcomeMail($sellerUser, $approvedStore));
-            } catch (\Throwable $e) {
-                Log::warning('Store approval welcome email failed: '.$e->getMessage(), [
-                    'application_id' => $application->id,
-                    'user_id' => $sellerUser->id,
-                ]);
             }
         }
 
@@ -200,17 +203,20 @@ class AdminStoreApplicationController extends Controller
         });
 
         if ($applicantUser) {
-            try {
-                $mail = Mail::to($applicantUser->email);
-                if ($applicationEmail !== '' && strtolower($applicationEmail) !== strtolower($applicantUser->email)) {
-                    $mail->cc($applicationEmail);
+            $primaryRecipient = $applicantUser->email ?: $applicationEmail;
+            if (! empty($primaryRecipient)) {
+                try {
+                    $mail = Mail::to($primaryRecipient);
+                    if ($applicationEmail !== '' && strtolower($applicationEmail) !== strtolower($primaryRecipient)) {
+                        $mail->cc($applicationEmail);
+                    }
+                    $mail->send(new StoreApplicationRejectedMail($applicantUser, $storeName, $reason));
+                } catch (\Throwable $e) {
+                    Log::warning('Store application rejection email failed: '.$e->getMessage(), [
+                        'application_id' => $applicationId,
+                        'user_id' => $applicantUser->id,
+                    ]);
                 }
-                $mail->send(new StoreApplicationRejectedMail($applicantUser, $storeName, $reason));
-            } catch (\Throwable $e) {
-                Log::warning('Store application rejection email failed: '.$e->getMessage(), [
-                    'application_id' => $applicationId,
-                    'user_id' => $applicantUser->id,
-                ]);
             }
         }
 

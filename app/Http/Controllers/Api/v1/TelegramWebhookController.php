@@ -392,7 +392,7 @@ class TelegramWebhookController extends Controller
 
         $user = $connection->user;
         $name = htmlspecialchars($user->name, ENT_QUOTES, 'UTF-8');
-        $email = htmlspecialchars($user->email, ENT_QUOTES, 'UTF-8');
+        $email = htmlspecialchars((string) ($user->email ?: 'N/A'), ENT_QUOTES, 'UTF-8');
         $roleLabel = htmlspecialchars($this->telegram->describeUserRole($user), ENT_QUOTES, 'UTF-8');
         $notificationScope = $connection->role_scope === TelegramConnection::ROLE_ADMIN
             ? '🏪 New Store Requests (Admin only)'
