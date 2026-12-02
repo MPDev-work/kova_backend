@@ -11,6 +11,7 @@ use App\Models\Role;
 use App\Models\Store;
 use App\Models\StoreApplication;
 use App\Models\User;
+use App\Services\Auth\FacebookAuthService;
 use App\Services\Auth\GoogleAuthService;
 use App\Services\Notification\PhoneNumberService;
 use App\Services\Notification\SmsOtpService;
@@ -32,6 +33,7 @@ class AuthController extends Controller
     public function __construct(
         protected TelegramNotificationService $notificationService,
         protected GoogleAuthService $googleAuthService,
+        protected FacebookAuthService $facebookAuthService,
         protected PhoneNumberService $phoneNumberService,
         protected SmsOtpService $smsOtpService
     ) {}
@@ -552,7 +554,7 @@ class AuthController extends Controller
             }
 
             return redirect()->away(
-                $frontendUrl.$targetPath.'?auth_token='.urlencode($result['token'])
+                $frontendUrl.$targetPath.'?auth_token='.urlencode($result['token']).'&auth_provider=google'
             );
         } catch (\Throwable $e) {
             return redirect()->away(
@@ -583,6 +585,90 @@ class AuthController extends Controller
             'user' => $this->formatUser($result['user']),
             'token' => $result['token'],
         ], 'Google authentication successful.');
+    }
+
+    public function facebookRedirect(Request $request): JsonResponse|RedirectResponse
+    {
+        try {
+            $url = $this->facebookAuthService->getRedirectUrl();
+        } catch (RuntimeException $e) {
+            if ($request->expectsJson() || $request->input('mode') === 'json') {
+                return $this->errorResponse($e->getMessage(), null, 503);
+            }
+
+            $frontendUrl = rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/');
+
+            return redirect()->away($frontendUrl.'/login?facebook_error='.urlencode($e->getMessage()));
+        }
+
+        if ($request->input('mode') === 'json') {
+            return $this->successResponse(['url' => $url]);
+        }
+
+        return redirect()->away($url);
+    }
+
+    public function facebookCallback(Request $request): RedirectResponse
+    {
+        $frontendUrl = rtrim((string) config('services.frontend.url', 'http://localhost:5173'), '/');
+
+        if ($request->filled('error')) {
+            $errorReason = (string) $request->query('error_reason', '');
+            $message = $errorReason === 'user_denied' || $request->query('error') === 'access_denied'
+                ? 'Facebook sign-in was cancelled.'
+                : ((string) $request->query('error_description') ?: 'Facebook authentication failed.');
+
+            return redirect()->away(
+                $frontendUrl.'/login?facebook_error='.urlencode($message)
+            );
+        }
+
+        try {
+            $result = $this->facebookAuthService->authenticateFromCallback();
+            $authedUser = $result['user']->load(['roles', 'store']);
+            $roleSlugs = $authedUser->roles->pluck('slug');
+
+            $targetPath = '/';
+            if ($roleSlugs->contains('admin') || $roleSlugs->contains('root_admin')) {
+                $targetPath = '/admin';
+            } elseif ($roleSlugs->contains('store_owner') || ($authedUser->store && $authedUser->store->isApproved())) {
+                $targetPath = '/seller';
+            }
+
+            return redirect()->away(
+                $frontendUrl.$targetPath.'?auth_token='.urlencode($result['token']).'&auth_provider=facebook'
+            );
+        } catch (\Throwable $e) {
+            return redirect()->away(
+                $frontendUrl.'/login?facebook_error='.urlencode($e->getMessage() ?: 'Facebook authentication failed.')
+            );
+        }
+    }
+
+    public function facebookAuth(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'token' => ['required', 'string'],
+            'device_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        try {
+            $result = $this->facebookAuthService->authenticateFromToken(
+                $validated['token'],
+                $validated['device_name'] ?? 'facebook-auth'
+            );
+        } catch (RuntimeException $e) {
+            $status = in_array($e->getCode(), [401, 403, 422, 503], true) ? $e->getCode() : 422;
+
+            return $this->errorResponse($e->getMessage(), null, $status);
+        } catch (\Throwable $e) {
+            return $this->errorResponse('Invalid or expired Facebook authentication token.', null, 401);
+        }
+
+        return $this->successResponse([
+            'user' => $this->formatUser($result['user']),
+            'token' => $result['token'],
+        ], 'Facebook authentication successful.');
     }
 
     public function forgotPassword(Request $request): JsonResponse

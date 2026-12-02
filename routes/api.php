@@ -55,6 +55,8 @@ Route::prefix('v1')->group(function () {
     Route::prefix('auth')->group(function () {
         Route::get('google/redirect', [AuthController::class, 'googleRedirect']);
         Route::get('google/callback', [AuthController::class, 'googleCallback']);
+        Route::get('facebook/redirect', [AuthController::class, 'facebookRedirect']);
+        Route::get('facebook/callback', [AuthController::class, 'facebookCallback']);
 
         Route::middleware('throttle:20,1')->group(function () {
             Route::post('register', [AuthController::class, 'register']);
@@ -62,6 +64,7 @@ Route::prefix('v1')->group(function () {
             Route::post('login/verify', [AuthController::class, 'verifyLoginOtp']);
             Route::post('login/resend', [AuthController::class, 'resendLoginOtp']);
             Route::post('google', [AuthController::class, 'googleAuth']);
+            Route::post('facebook', [AuthController::class, 'facebookAuth']);
             Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
             Route::post('reset-password', [AuthController::class, 'resetPassword']);
         });

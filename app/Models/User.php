@@ -27,6 +27,7 @@ class User extends Authenticatable
         'phone_e164',
         'password',
         'google_id',
+        'facebook_id',
         'avatar',
         'status',
         'deactivated_at',
