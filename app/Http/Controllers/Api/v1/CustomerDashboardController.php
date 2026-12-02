@@ -12,6 +12,7 @@ use App\Models\SupportTicketMessage;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Cloudinary\MediaService;
+use App\Services\Notification\PhoneNumberService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -27,11 +28,22 @@ class CustomerDashboardController extends Controller
 
     public function storeAddress(Request $request): JsonResponse
     {
+        $phoneService = app(PhoneNumberService::class);
+
         $validated = $request->validate([
             'type' => ['nullable', 'string', 'in:shipping,billing,both'],
-            'full_name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:20'],
-            'address_line_1' => ['required', 'string', 'max:255'],
+            'full_name' => ['required', 'string', 'max:100'],
+            'phone' => [
+                'required',
+                'string',
+                'max:20',
+                function (string $attribute, mixed $value, \Closure $fail) use ($phoneService): void {
+                    if ($phoneService->normalize((string) $value) === null) {
+                        $fail('Please enter a valid phone number (e.g. 012 345 678 or +855 12 345 678).');
+                    }
+                },
+            ],
+            'address_line_1' => ['required', 'string', 'min:3', 'max:255'],
             'address_line_2' => ['nullable', 'string', 'max:255'],
             'province' => ['required', 'string', 'max:100'],
             'district' => ['nullable', 'string', 'max:100'],
@@ -39,6 +51,8 @@ class CustomerDashboardController extends Controller
             'postal_code' => ['nullable', 'string', 'max:20'],
             'is_default' => ['nullable', 'boolean'],
         ]);
+
+        $validated['phone'] = trim((string) $validated['phone']);
 
         $user = $request->user();
 
@@ -55,12 +69,22 @@ class CustomerDashboardController extends Controller
     {
         $user = $request->user();
         $address = $user->addresses()->findOrFail($id);
+        $phoneService = app(PhoneNumberService::class);
 
         $validated = $request->validate([
             'type' => ['nullable', 'string', 'in:shipping,billing,both'],
-            'full_name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:20'],
-            'address_line_1' => ['required', 'string', 'max:255'],
+            'full_name' => ['required', 'string', 'max:100'],
+            'phone' => [
+                'required',
+                'string',
+                'max:20',
+                function (string $attribute, mixed $value, \Closure $fail) use ($phoneService): void {
+                    if ($phoneService->normalize((string) $value) === null) {
+                        $fail('Please enter a valid phone number (e.g. 012 345 678 or +855 12 345 678).');
+                    }
+                },
+            ],
+            'address_line_1' => ['required', 'string', 'min:3', 'max:255'],
             'address_line_2' => ['nullable', 'string', 'max:255'],
             'province' => ['required', 'string', 'max:100'],
             'district' => ['nullable', 'string', 'max:100'],
@@ -68,6 +92,8 @@ class CustomerDashboardController extends Controller
             'postal_code' => ['nullable', 'string', 'max:20'],
             'is_default' => ['nullable', 'boolean'],
         ]);
+
+        $validated['phone'] = trim((string) $validated['phone']);
 
         if (! empty($validated['is_default'])) {
             $user->addresses()->where('id', '!=', $address->id)->update(['is_default' => false]);

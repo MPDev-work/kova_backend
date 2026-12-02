@@ -17,8 +17,15 @@ class RegisterRequest extends FormRequest
         $phoneService = app(PhoneNumberService::class);
 
         return [
-            'name' => ['required', 'string', 'max:255'],
-            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'name' => ['required', 'string', 'max:100'],
+            'email' => [
+                'required',
+                'string',
+                'email',
+                'regex:/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/',
+                'max:255',
+                'unique:users,email',
+            ],
             'phone' => [
                 'nullable',
                 'string',

@@ -100,17 +100,19 @@ class ProductController extends Controller
             $query->where('stock_quantity', '>', 0);
         }
 
+        $effectivePriceExpr = 'CASE WHEN products.discount_price IS NOT NULL AND products.discount_price > 0 AND products.discount_price < products.regular_price THEN products.discount_price ELSE products.regular_price END';
+
         if ($request->filled('min_price')) {
-            $query->where('regular_price', '>=', (float) $request->input('min_price'));
+            $query->whereRaw("({$effectivePriceExpr}) >= (? + 0)", [(float) $request->input('min_price')]);
         }
         if ($request->filled('max_price')) {
-            $query->where('regular_price', '<=', (float) $request->input('max_price'));
+            $query->whereRaw("({$effectivePriceExpr}) <= (? + 0)", [(float) $request->input('max_price')]);
         }
 
         $sort = $request->input('sort', 'newest');
         match ($sort) {
-            'price_low_to_high' => $query->orderBy('regular_price', 'asc'),
-            'price_high_to_low' => $query->orderBy('regular_price', 'desc'),
+            'price_low_to_high' => $query->orderByRaw("({$effectivePriceExpr}) ASC"),
+            'price_high_to_low' => $query->orderByRaw("({$effectivePriceExpr}) DESC"),
             'name_asc' => $query->orderBy('name', 'asc'),
             'oldest' => $query->orderBy('id', 'asc'),
             default => $query->orderBy('id', 'desc'),

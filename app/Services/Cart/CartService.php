@@ -7,6 +7,7 @@ use App\Models\CartItem;
 use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CartService
@@ -32,80 +33,111 @@ class CartService
         int $quantity = 1,
         ?int $variantId = null
     ): CartItem {
-        $product = Product::with('store')->findOrFail($productId);
+        return DB::transaction(function () use ($cart, $productId, $quantity, $variantId): CartItem {
+            Cart::whereKey($cart->id)->lockForUpdate()->first();
 
-        if ($product->status !== 'published' || ! $product->store || ! $product->store->isApproved()) {
-            throw ValidationException::withMessages([
-                'product' => ['This product is not currently available for purchase.'],
-            ]);
-        }
+            $product = Product::with('store')->lockForUpdate()->findOrFail($productId);
 
-        if ($variantId) {
-            $variant = ProductVariant::where('product_id', $productId)->findOrFail($variantId);
-            if ($variant->stock_quantity < $quantity) {
+            if ($product->status !== 'published' || ! $product->store || ! $product->store->isApproved()) {
                 throw ValidationException::withMessages([
-                    'stock' => ["Only {$variant->stock_quantity} item(s) available in stock for this variant."],
+                    'product' => ['This product is not currently available for purchase.'],
                 ]);
             }
-        } else {
-            if ($product->stock_quantity < $quantity) {
+
+            $variant = null;
+            if ($variantId) {
+                $variant = ProductVariant::where('product_id', $productId)
+                    ->lockForUpdate()
+                    ->findOrFail($variantId);
+                $maxStock = (int) $variant->stock_quantity;
+            } else {
+                $maxStock = (int) $product->stock_quantity;
+            }
+
+            if ($maxStock < $quantity) {
                 throw ValidationException::withMessages([
-                    'stock' => ["Only {$product->stock_quantity} item(s) available in stock."],
+                    'stock' => ["Only {$maxStock} item(s) available in stock."],
                 ]);
             }
-        }
 
-        $cartItem = CartItem::where('cart_id', $cart->id)
-            ->where('product_id', $productId)
-            ->where('product_variant_id', $variantId)
-            ->first();
+            $matchingQuery = CartItem::where('cart_id', $cart->id)
+                ->where('product_id', $productId);
+            if ($variantId === null) {
+                $matchingQuery->whereNull('product_variant_id');
+            } else {
+                $matchingQuery->where('product_variant_id', $variantId);
+            }
 
-        if ($cartItem) {
-            $newQuantity = $cartItem->quantity + $quantity;
-            $maxStock = $variantId ? $variant->stock_quantity : $product->stock_quantity;
+            $matchingItems = $matchingQuery->orderBy('id')->lockForUpdate()->get();
+            $existingTotal = (int) $matchingItems->sum('quantity');
+            $newQuantity = $existingTotal + $quantity;
+
             if ($newQuantity > $maxStock) {
                 throw ValidationException::withMessages([
                     'stock' => ["Requested total quantity ({$newQuantity}) exceeds available stock ({$maxStock})."],
                 ]);
             }
-            $cartItem->quantity = $newQuantity;
-            $cartItem->save();
-        } else {
-            $cartItem = CartItem::create([
-                'cart_id' => $cart->id,
-                'store_id' => $product->store_id,
-                'product_id' => $productId,
-                'product_variant_id' => $variantId,
-                'quantity' => $quantity,
-            ]);
-        }
 
-        return $cartItem->load(['product.primaryImage', 'variant', 'store']);
+            if ($matchingItems->isNotEmpty()) {
+                $cartItem = $matchingItems->first();
+                $cartItem->quantity = $newQuantity;
+                $cartItem->save();
+
+                if ($matchingItems->count() > 1) {
+                    $duplicateIds = $matchingItems->slice(1)->pluck('id')->all();
+                    CartItem::whereIn('id', $duplicateIds)->delete();
+                }
+            } else {
+                $cartItem = CartItem::create([
+                    'cart_id' => $cart->id,
+                    'store_id' => $product->store_id,
+                    'product_id' => $productId,
+                    'product_variant_id' => $variantId,
+                    'quantity' => $quantity,
+                ]);
+            }
+
+            return $cartItem->load(['product.primaryImage', 'variant', 'store']);
+        });
     }
 
     public function updateItemQuantity(Cart $cart, int $cartItemId, int $quantity): ?CartItem
     {
-        $item = CartItem::where('cart_id', $cart->id)->findOrFail($cartItemId);
+        return DB::transaction(function () use ($cart, $cartItemId, $quantity): ?CartItem {
+            Cart::whereKey($cart->id)->lockForUpdate()->first();
 
-        if ($quantity <= 0) {
-            $item->delete();
+            $item = CartItem::where('cart_id', $cart->id)->lockForUpdate()->findOrFail($cartItemId);
 
-            return null;
-        }
+            if ($quantity <= 0) {
+                $item->delete();
 
-        $product = $item->product;
-        $maxStock = $item->variant ? $item->variant->stock_quantity : $product->stock_quantity;
+                return null;
+            }
 
-        if ($quantity > $maxStock) {
-            throw ValidationException::withMessages([
-                'quantity' => ["Cannot exceed available stock of {$maxStock}."],
-            ]);
-        }
+            $product = $item->product;
+            $maxStock = $item->variant ? (int) $item->variant->stock_quantity : (int) $product->stock_quantity;
 
-        $item->quantity = $quantity;
-        $item->save();
+            $siblingQuery = CartItem::where('cart_id', $cart->id)
+                ->where('product_id', $item->product_id)
+                ->where('id', '!=', $item->id);
+            if ($item->product_variant_id === null) {
+                $siblingQuery->whereNull('product_variant_id');
+            } else {
+                $siblingQuery->where('product_variant_id', $item->product_variant_id);
+            }
+            $otherRowsQty = (int) $siblingQuery->sum('quantity');
 
-        return $item->load(['product.primaryImage', 'variant', 'store']);
+            if ($quantity + $otherRowsQty > $maxStock) {
+                throw ValidationException::withMessages([
+                    'quantity' => ["Cannot exceed available stock of {$maxStock}."],
+                ]);
+            }
+
+            $item->quantity = $quantity;
+            $item->save();
+
+            return $item->load(['product.primaryImage', 'variant', 'store']);
+        });
     }
 
     public function removeItem(Cart $cart, int $cartItemId): bool

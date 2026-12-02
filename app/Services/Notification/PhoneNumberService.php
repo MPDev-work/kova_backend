@@ -17,6 +17,10 @@ class PhoneNumberService
             return null;
         }
 
+        if (! preg_match('/^[+\d\s().-]+$/', $trimmed)) {
+            return null;
+        }
+
         $hasPlus = str_starts_with($trimmed, '+');
         $digits = preg_replace('/\D+/', '', $trimmed) ?? '';
 

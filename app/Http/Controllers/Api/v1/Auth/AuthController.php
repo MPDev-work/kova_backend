@@ -592,10 +592,9 @@ class AuthController extends Controller
 
         $user = User::where('email', $email)->first();
         if (! $user) {
-            return $this->errorResponse(
-                'We could not find an account with that email address.',
-                ['email' => ['We could not find an account with that email address.']],
-                422
+            return $this->successResponse(
+                null,
+                'If an account exists for that email address, we have sent a password reset link.'
             );
         }
 
@@ -629,10 +628,10 @@ class AuthController extends Controller
             );
         }
 
-        if ($status === Password::RESET_LINK_SENT) {
+        if ($status === Password::RESET_LINK_SENT || $status === Password::INVALID_USER) {
             return $this->successResponse(
                 null,
-                'We sent a password reset link to your email. Please check your inbox and spam folder.'
+                'If an account exists for that email address, we have sent a password reset link.'
             );
         }
 
@@ -640,12 +639,6 @@ class AuthController extends Controller
             $msg = 'Please wait a minute before requesting another reset link.';
 
             return $this->errorResponse($msg, ['email' => [$msg]], 429);
-        }
-
-        if ($status === Password::INVALID_USER) {
-            $msg = 'We could not find an account with that email address.';
-
-            return $this->errorResponse($msg, ['email' => [$msg]], 422);
         }
 
         $fallbackMsg = 'We could not send the password reset link right now. Please try again.';

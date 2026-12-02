@@ -188,6 +188,7 @@ class OrderService
                 $totalWeight = 0.00;
 
                 $processedItems = [];
+                $cumulativeQtyBySku = [];
                 foreach ($items as $item) {
                     $product = Product::lockForUpdate()->findOrFail($item->product_id);
                     if ($product->status !== 'published') {
@@ -196,18 +197,22 @@ class OrderService
                         ]);
                     }
 
+                    $skuKey = $product->id.':'.($item->product_variant_id ?? '0');
+                    $cumulativeQtyBySku[$skuKey] = ($cumulativeQtyBySku[$skuKey] ?? 0) + (int) $item->quantity;
+                    $neededQty = $cumulativeQtyBySku[$skuKey];
+
                     $variant = null;
                     if ($item->product_variant_id) {
                         $variant = ProductVariant::where('product_id', $product->id)
                             ->lockForUpdate()
                             ->findOrFail($item->product_variant_id);
-                        if ($variant->stock_quantity < $item->quantity) {
+                        if ($variant->stock_quantity < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for variant {$variant->name} of {$product->name}."],
                             ]);
                         }
                     } else {
-                        if ($product->stock_quantity < $item->quantity) {
+                        if ($product->stock_quantity < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for product {$product->name}."],
                             ]);
@@ -476,6 +481,7 @@ class OrderService
                 $totalWeight = 0.00;
                 $allItemsFreeShipping = true;
                 $itemsSnapshot = [];
+                $cumulativeQtyBySku = [];
 
                 foreach ($items as $item) {
                     $product = Product::findOrFail($item->product_id);
@@ -485,17 +491,21 @@ class OrderService
                         ]);
                     }
 
+                    $skuKey = $product->id.':'.($item->product_variant_id ?? '0');
+                    $cumulativeQtyBySku[$skuKey] = ($cumulativeQtyBySku[$skuKey] ?? 0) + (int) $item->quantity;
+                    $neededQty = $cumulativeQtyBySku[$skuKey];
+
                     $variant = null;
                     if ($item->product_variant_id) {
                         $variant = ProductVariant::where('product_id', $product->id)
                             ->findOrFail($item->product_variant_id);
-                        if ($variant->stock_quantity < $item->quantity) {
+                        if ($variant->stock_quantity < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for variant {$variant->name} of {$product->name}."],
                             ]);
                         }
                     } else {
-                        if ($product->stock_quantity < $item->quantity) {
+                        if ($product->stock_quantity < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for product {$product->name}."],
                             ]);
