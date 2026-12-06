@@ -1,5 +1,20 @@
 <?php
 
+$appUrl = rtrim((string) env('APP_URL', 'http://localhost:8000'), '/');
+$resolveOAuthRedirect = static function (mixed $raw, string $fallbackPath) use ($appUrl): string {
+    $value = trim((string) $raw, " \t\n\r\0\x0B\"'");
+    if ($value === '') {
+        return $appUrl.$fallbackPath;
+    }
+
+    return str_replace('${APP_URL}', $appUrl, $value);
+};
+$trimEnv = static function (string $key): ?string {
+    $value = trim((string) env($key, ''), " \t\n\r\0\x0B\"'");
+
+    return $value !== '' ? $value : null;
+};
+
 return [
 
     /*
@@ -36,15 +51,15 @@ return [
     ],
 
     'google' => [
-        'client_id' => env('GOOGLE_CLIENT_ID'),
-        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
-        'redirect' => env('GOOGLE_REDIRECT_URI', env('APP_URL', 'http://localhost:8000').'/api/v1/auth/google/callback'),
+        'client_id' => $trimEnv('GOOGLE_CLIENT_ID'),
+        'client_secret' => $trimEnv('GOOGLE_CLIENT_SECRET'),
+        'redirect' => $resolveOAuthRedirect(env('GOOGLE_REDIRECT_URI'), '/api/v1/auth/google/callback'),
     ],
 
     'facebook' => [
-        'client_id' => env('FACEBOOK_CLIENT_ID'),
-        'client_secret' => env('FACEBOOK_CLIENT_SECRET'),
-        'redirect' => env('FACEBOOK_REDIRECT_URI', env('APP_URL', 'http://localhost:8000').'/api/v1/auth/facebook/callback'),
+        'client_id' => $trimEnv('FACEBOOK_CLIENT_ID'),
+        'client_secret' => $trimEnv('FACEBOOK_CLIENT_SECRET'),
+        'redirect' => $resolveOAuthRedirect(env('FACEBOOK_REDIRECT_URI'), '/api/v1/auth/facebook/callback'),
     ],
 
     'frontend' => [
