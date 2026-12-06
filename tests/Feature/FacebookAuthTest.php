@@ -58,7 +58,7 @@ class FacebookAuthTest extends TestCase
         $response = $this->get('/api/v1/auth/facebook/callback?error=access_denied&error_reason=user_denied');
 
         $response->assertRedirect(
-            'http://localhost:5173/login?facebook_error='.urlencode('Facebook sign-in was cancelled.')
+            'http://localhost:5173/login?facebook_error=' . urlencode('Facebook sign-in was cancelled.')
         );
     }
 
@@ -184,7 +184,6 @@ class FacebookAuthTest extends TestCase
             'status' => 'active',
         ]);
 
-        // Repeat login with same Facebook ID reuses existing user without duplicating
         $secondResponse = $this->postJson('/api/v1/auth/facebook', [
             'token' => 'no-email-token',
         ]);
