@@ -43,7 +43,8 @@ class StoreOrderController extends Controller
             });
         }
 
-        $orders = $query->latest()->paginate($request->input('per_page', 15));
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
+        $orders = $query->latest()->paginate($perPage);
         $orders->getCollection()->transform(fn (Order $ord) => $this->syncDisplayOrderNumber($ord));
 
         return $this->successResponse($orders);

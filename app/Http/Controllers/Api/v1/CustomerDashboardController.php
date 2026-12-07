@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Address;
 use App\Models\Order;
 use App\Models\Review;
 use App\Models\Store;
@@ -125,10 +124,11 @@ class CustomerDashboardController extends Controller
 
     public function reviews(Request $request): JsonResponse
     {
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
         $reviews = Review::where('user_id', $request->user()->id)
             ->with(['product.primaryImage', 'images'])
             ->latest()
-            ->paginate($request->input('per_page', 10));
+            ->paginate($perPage);
 
         return $this->successResponse($reviews);
     }
@@ -136,7 +136,7 @@ class CustomerDashboardController extends Controller
     public function tickets(Request $request): JsonResponse
     {
         $user = $request->user();
-        $isAdmin = $user->hasRole('admin');
+        $isAdmin = $user->isAdmin();
         $storeId = $user->store?->id;
 
         $query = SupportTicket::with([
@@ -168,8 +168,9 @@ class CustomerDashboardController extends Controller
             }
         });
 
+        $perPage = min(max((int) $request->input('per_page', 30), 1), 100);
         $tickets = $query->latest('updated_at')
-            ->paginate($request->input('per_page', 30));
+            ->paginate($perPage);
 
         $tickets->getCollection()->each(fn (SupportTicket $ticket) => $ticket->attachViewerState($user));
 
@@ -182,7 +183,8 @@ class CustomerDashboardController extends Controller
             'subject' => ['nullable', 'string', 'max:255'],
             'message' => ['nullable', 'required_without:attachments', 'string', 'max:5000'],
             'attachments' => ['nullable', 'array', 'max:6'],
-            'attachments.*' => ['string', 'url', 'max:1000'],
+            'attachments.*' => ['string', 'url:http,https', 'max:1000'],
+            'metadata' => $this->metadataValidationRules(),
             'priority' => ['nullable', 'string', 'in:low,medium,high'],
             'store_id' => ['nullable', 'integer', 'exists:stores,id'],
             'order_id' => ['nullable', 'integer', 'exists:orders,id'],
@@ -247,7 +249,7 @@ class CustomerDashboardController extends Controller
                 ]
             );
         } else {
-            $adminIds = User::whereHas('roles', fn ($q) => $q->where('name', 'admin'))
+            $adminIds = User::whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'root_admin']))
                 ->where('id', '!=', $user->id)
                 ->pluck('id');
             foreach ($adminIds as $adminId) {
@@ -344,7 +346,7 @@ class CustomerDashboardController extends Controller
     public function showTicket(int $id, Request $request): JsonResponse
     {
         $user = $request->user();
-        $isAdmin = $user->hasRole('admin');
+        $isAdmin = $user->isAdmin();
         $storeId = $user->store?->id;
 
         $query = SupportTicket::with([
@@ -377,12 +379,12 @@ class CustomerDashboardController extends Controller
         $validated = $request->validate([
             'message' => ['nullable', 'required_without_all:attachments,metadata', 'string', 'max:5000'],
             'attachments' => ['nullable', 'array', 'max:6'],
-            'attachments.*' => ['string', 'url', 'max:1000'],
-            'metadata' => ['nullable', 'array'],
+            'attachments.*' => ['string', 'url:http,https', 'max:1000'],
+            'metadata' => $this->metadataValidationRules(),
         ]);
 
         $user = $request->user();
-        $isAdmin = $user->hasRole('admin');
+        $isAdmin = $user->isAdmin();
         $storeId = $user->store?->id;
 
         $query = SupportTicket::with(['store:id,user_id,name,logo', 'user:id,name,avatar', 'order:id,order_number']);
@@ -399,7 +401,7 @@ class CustomerDashboardController extends Controller
         $ticket = $query->findOrFail($id);
 
         if ($ticket->blocked_by_user_id !== null) {
-            return $this->errorResponse('This conversation is blocked.', 403);
+            return $this->errorResponse('This conversation is blocked.', null, 403);
         }
 
         $isStaffReply = $ticket->user_id !== $user->id;
@@ -484,7 +486,7 @@ class CustomerDashboardController extends Controller
                     ]
                 );
             } else {
-                $adminIds = User::whereHas('roles', fn ($q) => $q->where('name', 'admin'))
+                $adminIds = User::whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'root_admin']))
                     ->where('id', '!=', $user->id)
                     ->pluck('id');
                 foreach ($adminIds as $adminId) {
@@ -511,12 +513,12 @@ class CustomerDashboardController extends Controller
     {
         $validated = $request->validate([
             'action' => ['required', 'string', 'in:mark_read,delete,block,unblock'],
-            'ticket_ids' => ['required', 'array', 'min:1'],
+            'ticket_ids' => ['required', 'array', 'min:1', 'max:100'],
             'ticket_ids.*' => ['integer'],
         ]);
 
         $user = $request->user();
-        $isAdmin = $user->hasRole('admin');
+        $isAdmin = $user->isAdmin();
         $storeId = $user->store?->id;
 
         $tickets = SupportTicket::whereIn('id', $validated['ticket_ids'])
@@ -590,7 +592,7 @@ class CustomerDashboardController extends Controller
     public function markAllTicketsRead(Request $request): JsonResponse
     {
         $user = $request->user();
-        $isAdmin = $user->hasRole('admin');
+        $isAdmin = $user->isAdmin();
         $storeId = $user->store?->id;
         $now = now();
 
@@ -618,5 +620,25 @@ class CustomerDashboardController extends Controller
             ->update(['read_at' => $now]);
 
         return $this->successResponse(null, 'All conversations marked as read.');
+    }
+
+    /**
+     * @return array<int, mixed>
+     */
+    private function metadataValidationRules(): array
+    {
+        return [
+            'nullable',
+            'array',
+            function (string $attribute, mixed $value, \Closure $fail): void {
+                if (! is_array($value)) {
+                    return;
+                }
+                $encoded = json_encode($value);
+                if ($encoded === false || strlen($encoded) > 16384) {
+                    $fail('The metadata payload must not exceed 16 KB.');
+                }
+            },
+        ];
     }
 }

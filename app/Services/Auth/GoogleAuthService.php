@@ -5,6 +5,7 @@ namespace App\Services\Auth;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
 use RuntimeException;
@@ -21,7 +22,9 @@ class GoogleAuthService
     public function getRedirectUrl(): string
     {
         if (! $this->isConfigured()) {
-            throw new RuntimeException('Google OAuth credentials are not configured in .env (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).');
+            Log::warning('Google OAuth redirect requested but GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / GOOGLE_REDIRECT_URI are not configured.');
+
+            throw new RuntimeException('Google sign-in is currently unavailable. Please try another sign-in method.', 503);
         }
 
         return Socialite::driver('google')
@@ -33,7 +36,9 @@ class GoogleAuthService
     public function authenticateFromCallback(?string $deviceName = null): array
     {
         if (! $this->isConfigured()) {
-            throw new RuntimeException('Google OAuth credentials are not configured in .env.');
+            Log::warning('Google OAuth callback invoked but Google OAuth credentials are not configured.');
+
+            throw new RuntimeException('Google sign-in is currently unavailable. Please try another sign-in method.', 503);
         }
 
         $googleUser = Socialite::driver('google')->stateless()->user();
@@ -44,10 +49,16 @@ class GoogleAuthService
     public function authenticateFromToken(string $accessToken, ?string $deviceName = null): array
     {
         if (! $this->isConfigured()) {
-            throw new RuntimeException('Google OAuth credentials are not configured in .env.');
+            Log::warning('Google OAuth token login invoked but Google OAuth credentials are not configured.');
+
+            throw new RuntimeException('Google sign-in is currently unavailable. Please try another sign-in method.', 503);
         }
 
-        $googleUser = Socialite::driver('google')->stateless()->userFromToken($accessToken);
+        try {
+            $googleUser = Socialite::driver('google')->stateless()->userFromToken($accessToken);
+        } catch (\Throwable $e) {
+            throw new RuntimeException('Invalid or expired Google authentication token.', 401, $e);
+        }
 
         return $this->provisionUserAndToken($googleUser, $deviceName ?? 'google-auth');
     }
@@ -60,7 +71,7 @@ class GoogleAuthService
         $avatar = $googleUser->getAvatar();
 
         if (empty($email) || empty($googleId)) {
-            throw new RuntimeException('Unable to retrieve verified Google account profile.');
+            throw new RuntimeException('Unable to retrieve verified Google account profile.', 422);
         }
 
         $user = User::where('google_id', $googleId)
@@ -86,11 +97,11 @@ class GoogleAuthService
                 $user->tokens()->delete();
                 $user->forceDelete();
 
-                throw new RuntimeException('This account has been permanently deleted.');
+                throw new RuntimeException('This account has been permanently deleted.', 403);
             }
 
             if (! in_array($user->status, ['active', 'deactivated', 'pending_deletion'], true)) {
-                throw new RuntimeException("Your account is currently {$user->status}. Please contact support.");
+                throw new RuntimeException("Your account is currently {$user->status}. Please contact support.", 403);
             }
 
             if ($user->status === 'deactivated' || $user->status === 'pending_deletion') {

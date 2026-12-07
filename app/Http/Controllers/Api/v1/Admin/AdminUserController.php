@@ -33,7 +33,10 @@ class AdminUserController extends Controller
             });
         }
 
-        $users = $query->latest()->paginate($request->input('per_page', 15));
+        $rawPerPage = $request->input('per_page');
+        $perPage = ($rawPerPage === null || $rawPerPage === '') ? 15 : max(1, min(100, (int) $rawPerPage));
+
+        $users = $query->latest()->paginate($perPage);
 
         return $this->successResponse($users);
     }
@@ -79,6 +82,11 @@ class AdminUserController extends Controller
         ]);
 
         $user = User::findOrFail($id);
+
+        if ($user->isAdmin()) {
+            return $this->errorResponse('Cannot modify roles of root administrator.', null, 403);
+        }
+
         $requested = collect($request->input('roles'))
             ->map(fn ($r) => strtolower(trim((string) $r)))
             ->unique()

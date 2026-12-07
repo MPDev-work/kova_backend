@@ -5,6 +5,7 @@ namespace App\Services\Auth;
 use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Support\Facades\Log;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
 use RuntimeException;
@@ -21,7 +22,9 @@ class FacebookAuthService
     public function getRedirectUrl(): string
     {
         if (! $this->isConfigured()) {
-            throw new RuntimeException('Facebook OAuth credentials are not configured in .env (FACEBOOK_CLIENT_ID / FACEBOOK_CLIENT_SECRET).', 503);
+            Log::warning('Facebook OAuth redirect requested but FACEBOOK_CLIENT_ID / FACEBOOK_CLIENT_SECRET / FACEBOOK_REDIRECT_URI are not configured.');
+
+            throw new RuntimeException('Facebook sign-in is currently unavailable. Please try another sign-in method.', 503);
         }
 
         return Socialite::driver('facebook')
@@ -34,7 +37,9 @@ class FacebookAuthService
     public function authenticateFromCallback(?string $deviceName = null): array
     {
         if (! $this->isConfigured()) {
-            throw new RuntimeException('Facebook OAuth credentials are not configured in .env.', 503);
+            Log::warning('Facebook OAuth callback invoked but Facebook OAuth credentials are not configured.');
+
+            throw new RuntimeException('Facebook sign-in is currently unavailable. Please try another sign-in method.', 503);
         }
 
         $facebookUser = Socialite::driver('facebook')
@@ -48,7 +53,9 @@ class FacebookAuthService
     public function authenticateFromToken(string $accessToken, ?string $deviceName = null): array
     {
         if (! $this->isConfigured()) {
-            throw new RuntimeException('Facebook OAuth credentials are not configured in .env.', 503);
+            Log::warning('Facebook OAuth token login invoked but Facebook OAuth credentials are not configured.');
+
+            throw new RuntimeException('Facebook sign-in is currently unavailable. Please try another sign-in method.', 503);
         }
 
         try {

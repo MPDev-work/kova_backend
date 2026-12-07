@@ -26,7 +26,6 @@ use App\Http\Controllers\Api\v1\ReportsController;
 use App\Http\Controllers\Api\v1\ReviewController;
 use App\Http\Controllers\Api\v1\SettingsController;
 use App\Http\Controllers\Api\v1\ShippingController;
-use App\Http\Controllers\SitemapController;
 use App\Http\Controllers\Api\v1\StoreApplicationController;
 use App\Http\Controllers\Api\v1\StoreController;
 use App\Http\Controllers\Api\v1\StoreFollowController;
@@ -45,6 +44,7 @@ use App\Http\Controllers\Api\v1\TelegramBotController;
 use App\Http\Controllers\Api\v1\TelegramWebhookController;
 use App\Http\Controllers\Api\v1\UserController;
 use App\Http\Controllers\Api\v1\WishlistController;
+use App\Http\Controllers\SitemapController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
@@ -53,10 +53,13 @@ Route::prefix('v1')->group(function () {
     Route::get('sitemap.xml', [SitemapController::class, 'index']);
 
     Route::prefix('auth')->group(function () {
-        Route::get('google/redirect', [AuthController::class, 'googleRedirect']);
-        Route::get('google/callback', [AuthController::class, 'googleCallback']);
-        Route::get('facebook/redirect', [AuthController::class, 'facebookRedirect']);
-        Route::get('facebook/callback', [AuthController::class, 'facebookCallback']);
+        Route::middleware('throttle:30,1')->group(function () {
+            Route::get('google/redirect', [AuthController::class, 'googleRedirect']);
+            Route::get('google/callback', [AuthController::class, 'googleCallback']);
+            Route::get('facebook/redirect', [AuthController::class, 'facebookRedirect']);
+            Route::get('facebook/callback', [AuthController::class, 'facebookCallback']);
+            Route::post('oauth/exchange', [AuthController::class, 'exchangeOAuthCode']);
+        });
 
         Route::middleware('throttle:20,1')->group(function () {
             Route::post('register', [AuthController::class, 'register']);
@@ -133,6 +136,9 @@ Route::prefix('v1')->group(function () {
 
     Route::middleware(['auth:sanctum', 'active.user'])->group(function () {
 
+        Route::post('telegram/link-token', [TelegramBotController::class, 'generateLinkToken'])
+            ->middleware('throttle:10,1');
+
         Route::prefix('users')->group(function () {
             Route::get('profile', [UserController::class, 'profile']);
             Route::put('profile', [UserController::class, 'updateProfile']);
@@ -143,8 +149,8 @@ Route::prefix('v1')->group(function () {
             Route::post('contact/change/send', [UserController::class, 'sendContactChangeCode'])->middleware('throttle:10,1');
             Route::post('contact/change/confirm', [UserController::class, 'confirmContactChangeCode'])->middleware('throttle:15,1');
             Route::post('security/action-code', [UserController::class, 'sendSecurityActionCode'])->middleware('throttle:10,1');
-            Route::post('deactivate', [UserController::class, 'deactivateAccount']);
-            Route::delete('delete-account', [UserController::class, 'deleteAccount']);
+            Route::post('deactivate', [UserController::class, 'deactivateAccount'])->middleware('throttle:10,1');
+            Route::delete('delete-account', [UserController::class, 'deleteAccount'])->middleware('throttle:10,1');
         });
 
         Route::prefix('store-applications')->group(function () {

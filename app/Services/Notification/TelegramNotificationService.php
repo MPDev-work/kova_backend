@@ -2,11 +2,14 @@
 
 namespace App\Services\Notification;
 
+use App\Jobs\SendTelegramMessageJob;
 use App\Models\Order;
 use App\Models\PlatformSetting;
 use App\Models\StoreApplication;
 use App\Models\TelegramConnection;
 use App\Models\User;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -15,13 +18,14 @@ class TelegramNotificationService
 {
     public function getBotToken(?string $override = null): ?string
     {
-        if (! empty($override)) {
-            return trim($override);
+        $trimmedOverride = trim((string) $override);
+        if ($trimmedOverride !== '') {
+            return $trimmedOverride;
         }
 
         $setting = trim((string) PlatformSetting::get('telegram_bot_token', ''));
 
-        return $setting !== '' ? $setting : null;
+        return $this->decryptSecretValue($setting);
     }
 
     public function getBotUsername(): ?string
@@ -42,7 +46,35 @@ class TelegramNotificationService
     {
         $setting = trim((string) PlatformSetting::get('telegram_webhook_secret', ''));
 
-        return $setting !== '' ? $setting : null;
+        return $this->decryptSecretValue($setting);
+    }
+
+    public function maskSecret(?string $secret): ?string
+    {
+        if (! is_string($secret) || $secret === '') {
+            return null;
+        }
+
+        if (strlen($secret) >= 12) {
+            return substr($secret, 0, 4).'••••••••'.substr($secret, -4);
+        }
+
+        return '••••••••';
+    }
+
+    protected function decryptSecretValue(string $raw): ?string
+    {
+        if ($raw === '') {
+            return null;
+        }
+
+        try {
+            $decrypted = trim(Crypt::decryptString($raw));
+
+            return $decrypted !== '' ? $decrypted : null;
+        } catch (DecryptException) {
+            return $raw;
+        }
     }
 
     public function isNotificationsEnabled(): bool
@@ -146,6 +178,20 @@ class TelegramNotificationService
         ?array $replyMarkup = null,
         ?string $botToken = null
     ): bool {
+        if (config('queue.default') !== 'sync' && ! app()->runningUnitTests()) {
+            if (empty($chatId) || empty($this->getBotToken($botToken))) {
+                return false;
+            }
+
+            try {
+                SendTelegramMessageJob::dispatch($chatId, $message, $replyMarkup, $botToken);
+
+                return true;
+            } catch (\Throwable $e) {
+                Log::warning('Telegram job dispatch failed, falling back to sync send: '.$e->getMessage());
+            }
+        }
+
         return $this->sendMessage($chatId, $message, $botToken, $replyMarkup);
     }
 

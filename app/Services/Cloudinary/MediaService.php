@@ -6,7 +6,11 @@ use App\Models\Category;
 use App\Models\Media;
 use App\Models\PlatformSetting;
 use App\Models\ProductImage;
+use App\Models\ProductVariant;
+use App\Models\ReviewImage;
 use App\Models\Store;
+use App\Models\SupportTicket;
+use App\Models\SupportTicketMessage;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
@@ -17,7 +21,7 @@ class MediaService
 {
     public const MAX_UPLOAD_KB = 20480;
 
-    public const BROWSER_IMAGE_EXTENSIONS = 'jpeg,jpg,png,gif,webp,avif,bmp,ico,svg,tif,tiff,jfif,heic,heif,apng';
+    public const BROWSER_IMAGE_EXTENSIONS = 'jpeg,jpg,png,gif,webp,avif,bmp,ico,tif,tiff,jfif,heic,heif,apng';
 
     public const CHAT_AUDIO_EXTENSIONS = 'webm,weba,ogg,oga,mp3,mpga,wav,m4a,mp4a,mp4,aac,adts,mpeg,opus';
 
@@ -81,8 +85,6 @@ class MediaService
             str_starts_with($mime, 'video/')
             || $mime === 'application/pdf'
             || $ext === 'pdf'
-            || $ext === 'svg'
-            || str_contains($mime, 'svg')
             || $ext === 'ico'
             || str_contains($mime, 'icon')
         ) {
@@ -165,6 +167,29 @@ class MediaService
         ]]);
     }
 
+    public function resolveMedia(?string $url = null, ?int $mediaId = null, ?string $publicId = null): ?Media
+    {
+        $media = null;
+
+        if ($mediaId) {
+            $media = Media::find($mediaId);
+        }
+        if (! $media && $url) {
+            $media = Media::where('secure_url', $url)->first();
+        }
+        if (! $media && $publicId) {
+            $media = Media::where('public_id', $publicId)->first();
+        }
+        if (! $media && $url) {
+            $parsed = $this->extractCloudinaryAsset($url);
+            if ($parsed) {
+                $media = Media::where('public_id', $parsed['public_id'])->first();
+            }
+        }
+
+        return $media;
+    }
+
     public function scheduleDeleteByUrlOrMedia(
         ?string $url = null,
         ?int $mediaId = null,
@@ -181,6 +206,66 @@ class MediaService
             'public_id' => $publicId,
             'resource_type' => $resourceType,
         ]]);
+    }
+
+    public function scheduleDeleteByUrlOrMediaForUser(
+        User $user,
+        ?string $url = null,
+        ?int $mediaId = null,
+        ?string $publicId = null,
+        ?string $resourceType = null
+    ): void {
+        $this->scheduleBulkDeleteForUser($user, [[
+            'url' => $url,
+            'media_id' => $mediaId,
+            'public_id' => $publicId,
+            'resource_type' => $resourceType,
+        ]]);
+    }
+
+    public function scheduleBulkDeleteForUser(User $user, array $items): int
+    {
+        $targets = [];
+
+        foreach ($items as $item) {
+            $url = isset($item['url']) && is_string($item['url']) && trim($item['url']) !== ''
+                ? trim($item['url'])
+                : null;
+            $mediaId = isset($item['media_id']) && is_numeric($item['media_id']) && (int) $item['media_id'] > 0
+                ? (int) $item['media_id']
+                : null;
+            $publicId = isset($item['public_id']) && is_string($item['public_id']) && trim($item['public_id']) !== ''
+                ? trim($item['public_id'])
+                : null;
+            $resourceType = isset($item['resource_type']) && is_string($item['resource_type']) && trim($item['resource_type']) !== ''
+                ? trim($item['resource_type'])
+                : null;
+
+            if ($url === null && $mediaId === null && $publicId === null) {
+                continue;
+            }
+
+            $media = $this->resolveMedia($url, $mediaId, $publicId);
+            if (! $media || ! $this->canUserDeleteMedia($media, $user)) {
+                continue;
+            }
+
+            $targets[] = [
+                'media_id' => $media->id,
+                'url' => $media->secure_url,
+                'public_id' => $media->public_id,
+                'resource_type' => $media->resource_type ?: ($resourceType ?: 'image'),
+                'user_id' => $user->id,
+            ];
+        }
+
+        if (empty($targets)) {
+            return 0;
+        }
+
+        $this->scheduleBulkDelete($targets);
+
+        return count($targets);
     }
 
     public function scheduleBulkDelete(array $items): void
@@ -201,12 +286,15 @@ class MediaService
             $resourceType = isset($item['resource_type']) && is_string($item['resource_type']) && trim($item['resource_type']) !== ''
                 ? trim($item['resource_type'])
                 : null;
+            $userId = isset($item['user_id']) && is_numeric($item['user_id']) && (int) $item['user_id'] > 0
+                ? (int) $item['user_id']
+                : null;
 
             if ($url === null && $mediaId === null && $publicId === null) {
                 continue;
             }
 
-            $dedupeKey = ($mediaId ?? '').'|'.($publicId ?? '').'|'.($url ?? '');
+            $dedupeKey = ($mediaId ?? '').'|'.($publicId ?? '').'|'.($url ?? '').'|'.($userId ?? '');
             if (isset($seen[$dedupeKey])) {
                 continue;
             }
@@ -217,6 +305,7 @@ class MediaService
                 'media_id' => $mediaId,
                 'public_id' => $publicId,
                 'resource_type' => $resourceType,
+                'user_id' => $userId,
             ];
         }
 
@@ -234,11 +323,20 @@ class MediaService
         $deletedCount = 0;
 
         foreach ($items as $item) {
+            $user = null;
+            if (isset($item['user_id']) && is_numeric($item['user_id']) && (int) $item['user_id'] > 0) {
+                $user = User::find((int) $item['user_id']);
+                if (! $user) {
+                    continue;
+                }
+            }
+
             if ($this->deleteByUrlOrMedia(
                 $item['url'] ?? null,
                 $item['media_id'] ?? null,
                 $item['public_id'] ?? null,
-                $item['resource_type'] ?? null
+                $item['resource_type'] ?? null,
+                $user
             )) {
                 $deletedCount++;
             }
@@ -249,7 +347,7 @@ class MediaService
 
     public function isAssetStillReferenced(?string $url, ?int $mediaId = null): bool
     {
-        if ($mediaId && ProductImage::where('media_id', $mediaId)->exists()) {
+        if ($mediaId && (ProductImage::where('media_id', $mediaId)->exists() || ReviewImage::where('media_id', $mediaId)->exists())) {
             return true;
         }
 
@@ -258,6 +356,14 @@ class MediaService
         }
 
         if (ProductImage::where('image_url', $url)->exists()) {
+            return true;
+        }
+
+        if (ReviewImage::where('image_url', $url)->exists()) {
+            return true;
+        }
+
+        if (ProductVariant::where('image_url', $url)->exists()) {
             return true;
         }
 
@@ -277,6 +383,60 @@ class MediaService
             return true;
         }
 
+        if (SupportTicket::whereJsonContains('attachments', $url)->exists()) {
+            return true;
+        }
+
+        if (SupportTicketMessage::whereJsonContains('attachments', $url)->exists()) {
+            return true;
+        }
+
+        if ($this->isUrlInSupportTicketMessageMetadata($url)) {
+            return true;
+        }
+
+        return false;
+    }
+
+    protected function isUrlInSupportTicketMessageMetadata(string $url): bool
+    {
+        if (
+            SupportTicketMessage::whereNotNull('metadata')
+                ->where(function ($q) use ($url) {
+                    $q->where('metadata->voice->url', $url)
+                        ->orWhere('metadata->receipt->image_url', $url)
+                        ->orWhere('metadata->context_card->image_url', $url);
+                })
+                ->exists()
+        ) {
+            return true;
+        }
+
+        $query = SupportTicketMessage::whereNotNull('metadata')->select(['id', 'metadata']);
+
+        $tokens = preg_split('/[^A-Za-z0-9.-]+/', $url) ?: [];
+        usort($tokens, static fn (string $a, string $b) => strlen($b) <=> strlen($a));
+        $longestToken = $tokens[0] ?? '';
+        if (strlen($longestToken) >= 4) {
+            $query->where('metadata', 'like', '%'.$longestToken.'%');
+        }
+
+        foreach ($query->cursor() as $message) {
+            $metadata = $message->metadata;
+            if (! is_array($metadata)) {
+                continue;
+            }
+            $found = false;
+            array_walk_recursive($metadata, static function ($value) use ($url, &$found): void {
+                if (is_string($value) && $value === $url) {
+                    $found = true;
+                }
+            });
+            if ($found) {
+                return true;
+            }
+        }
+
         return false;
     }
 
@@ -284,7 +444,8 @@ class MediaService
         ?string $url = null,
         ?int $mediaId = null,
         ?string $publicId = null,
-        ?string $resourceType = null
+        ?string $resourceType = null,
+        ?User $user = null
     ): bool {
         if (empty($url) && empty($mediaId) && empty($publicId)) {
             return false;
@@ -292,19 +453,10 @@ class MediaService
 
         try {
             $parsed = $url ? $this->extractCloudinaryAsset($url) : null;
+            $media = $this->resolveMedia($url, $mediaId, $publicId);
 
-            $media = null;
-            if ($mediaId) {
-                $media = Media::find($mediaId);
-            }
-            if (! $media && $url) {
-                $media = Media::where('secure_url', $url)->first();
-            }
-            if (! $media && $publicId) {
-                $media = Media::where('public_id', $publicId)->first();
-            }
-            if (! $media && $parsed) {
-                $media = Media::where('public_id', $parsed['public_id'])->first();
+            if ($user !== null && (! $media || ! $this->canUserDeleteMedia($media, $user))) {
+                return false;
             }
 
             $checkUrl = $media?->secure_url ?? $url;

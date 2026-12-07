@@ -26,6 +26,10 @@ class TelegramWebhookController extends Controller
     public function handle(Request $request): JsonResponse
     {
         $expectedSecret = $this->telegram->getWebhookSecret();
+        if (empty($expectedSecret) && app()->environment('production')) {
+            return response()->json(['ok' => false, 'message' => 'Webhook secret is not configured.'], 403);
+        }
+
         if (! empty($expectedSecret)) {
             $providedSecret = (string) $request->header('X-Telegram-Bot-Api-Secret-Token', '');
             if (! hash_equals($expectedSecret, $providedSecret)) {
@@ -68,8 +72,20 @@ class TelegramWebhookController extends Controller
             $parts = preg_split('/\s+/', $text, 2) ?: [];
             $command = explode('@', strtolower((string) ($parts[0] ?? '')))[0];
 
+            if ($command === '/start') {
+                $payloadToken = trim((string) ($parts[1] ?? ''));
+                if ($payloadToken !== '') {
+                    $this->handleStartWithToken($chatId, $payloadToken, $telegramUserId, $username, $firstName);
+
+                    return;
+                }
+
+                $this->handleStart($chatId);
+
+                return;
+            }
+
             match ($command) {
-                '/start' => $this->handleStart($chatId),
                 '/login' => $this->startLoginFlow($chatId),
                 '/exit', '/cancel' => $this->handleExit($chatId),
                 '/logout' => $this->handleLogout($chatId),
@@ -145,6 +161,18 @@ class TelegramWebhookController extends Controller
             return;
         }
 
+        if (! $this->isPasswordLoginAllowed()) {
+            $this->telegram->sendMessage(
+                $chatId,
+                "👋 <b>Welcome to the Kova Notification Bot!</b>\n\n".
+                'To connect your Kova <b>Seller</b> or <b>Admin</b> account, open your Kova dashboard and use the <b>Connect Telegram</b> deep-link (<code>/start &lt;token&gt;</code>).',
+                null,
+                $this->exitOnlyKeyboard()
+            );
+
+            return;
+        }
+
         $this->telegram->sendMessage(
             $chatId,
             "👋 <b>Welcome to the Kova Notification Bot!</b>\n\n".
@@ -154,6 +182,78 @@ class TelegramWebhookController extends Controller
             'Choose an option below to continue:',
             null,
             $this->loginOrExitKeyboard()
+        );
+    }
+
+    protected function handleStartWithToken(
+        string $chatId,
+        string $payloadToken,
+        ?string $telegramUserId,
+        ?string $username,
+        ?string $firstName
+    ): void {
+        $this->clearState($chatId);
+
+        $tokenData = preg_match('/^[A-Za-z0-9_-]+$/', $payloadToken)
+            ? Cache::pull("telegram_link_token:{$payloadToken}")
+            : null;
+
+        if (! is_array($tokenData) || empty($tokenData['user_id'])) {
+            $this->telegram->sendMessage(
+                $chatId,
+                "⚠️ <b>Invalid or expired link</b>\n\n".
+                'This Telegram link is invalid or has expired. Please generate a new link from your Kova dashboard.',
+                null,
+                $this->isPasswordLoginAllowed() ? $this->loginOrExitKeyboard() : $this->exitOnlyKeyboard()
+            );
+
+            return;
+        }
+
+        $user = User::with(['roles', 'store'])->find((int) $tokenData['user_id']);
+        if (! $user || $user->status !== 'active') {
+            $this->telegram->sendMessage(
+                $chatId,
+                "🚫 <b>Account inactive</b>\n\n".
+                'Your Kova account is currently suspended or inactive. Please contact Kova support.',
+                null,
+                $this->exitOnlyKeyboard()
+            );
+
+            return;
+        }
+
+        if (! $user->canUseTelegramBot()) {
+            $this->telegram->sendMessage(
+                $chatId,
+                "🚫 <b>Seller or Admin account required</b>\n\n".
+                'Only approved Kova <b>Sellers</b> and <b>Administrators</b> can link to this bot.',
+                null,
+                $this->exitOnlyKeyboard()
+            );
+
+            return;
+        }
+
+        $connection = $this->telegram->connectChatToUser(
+            $user,
+            $chatId,
+            $telegramUserId,
+            $username,
+            $firstName
+        );
+
+        AuditLog::log('telegram_linked', TelegramConnection::class, $connection->id, $user->store?->id, null, [
+            'chat_id' => $chatId,
+            'role_scope' => $connection->role_scope,
+            'source' => 'telegram_deep_link',
+        ], $user->id);
+
+        $this->telegram->sendMessage(
+            $chatId,
+            $this->buildWelcomeGreeting($user, $connection->role_scope),
+            null,
+            $this->loggedInKeyboard()
         );
     }
 
@@ -177,6 +277,12 @@ class TelegramWebhookController extends Controller
             return;
         }
 
+        if (! $this->isPasswordLoginAllowed()) {
+            $this->sendPasswordLoginDisabledMessage($chatId);
+
+            return;
+        }
+
         $this->setState($chatId, ['step' => 'awaiting_email']);
 
         $this->telegram->sendMessage(
@@ -190,6 +296,12 @@ class TelegramWebhookController extends Controller
 
     protected function handleEmailInput(string $chatId, string $rawEmail): void
     {
+        if (! $this->isPasswordLoginAllowed()) {
+            $this->sendPasswordLoginDisabledMessage($chatId);
+
+            return;
+        }
+
         $email = strtolower(trim($rawEmail));
 
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
@@ -235,13 +347,23 @@ class TelegramWebhookController extends Controller
 
         $this->clearState($chatId);
 
+        if (! $this->isPasswordLoginAllowed()) {
+            $this->sendPasswordLoginDisabledMessage($chatId);
+
+            return;
+        }
+
+        $normalizedEmail = strtolower(trim($email));
         $attemptKey = $this->attemptKey($chatId);
+        $emailAttemptKey = $this->emailAttemptKey($normalizedEmail);
         $attempts = (int) Cache::get($attemptKey, 0);
-        if ($attempts >= self::MAX_LOGIN_ATTEMPTS) {
+        $emailAttempts = $normalizedEmail !== '' ? (int) Cache::get($emailAttemptKey, 0) : 0;
+        if ($attempts >= self::MAX_LOGIN_ATTEMPTS || $emailAttempts >= self::MAX_LOGIN_ATTEMPTS) {
+            $waitMinutes = $emailAttempts >= self::MAX_LOGIN_ATTEMPTS ? 15 : 5;
             $this->telegram->sendMessage(
                 $chatId,
                 "⏳ <b>Too many failed login attempts</b>\n\n".
-                'Please wait 5 minutes before trying again.',
+                "Please wait {$waitMinutes} minutes before trying again.",
                 null,
                 $this->exitOnlyKeyboard()
             );
@@ -249,12 +371,15 @@ class TelegramWebhookController extends Controller
             return;
         }
 
-        $user = User::where('email', strtolower(trim($email)))
+        $user = User::where('email', $normalizedEmail)
             ->with(['roles', 'store'])
             ->first();
 
         if (! $user || ! Hash::check($password, (string) $user->password)) {
             Cache::put($attemptKey, $attempts + 1, now()->addMinutes(5));
+            if ($normalizedEmail !== '') {
+                Cache::put($emailAttemptKey, $emailAttempts + 1, now()->addMinutes(15));
+            }
 
             $this->telegram->sendMessage(
                 $chatId,
@@ -292,6 +417,9 @@ class TelegramWebhookController extends Controller
         }
 
         Cache::forget($attemptKey);
+        if ($normalizedEmail !== '') {
+            Cache::forget($emailAttemptKey);
+        }
 
         $connection = $this->telegram->connectChatToUser(
             $user,
@@ -307,26 +435,49 @@ class TelegramWebhookController extends Controller
             'source' => 'telegram_bot_login',
         ], $user->id);
 
+        $this->telegram->sendMessage(
+            $chatId,
+            $this->buildWelcomeGreeting($user, $connection->role_scope),
+            null,
+            $this->loggedInKeyboard()
+        );
+    }
+
+    protected function buildWelcomeGreeting(User $user, string $roleScope): string
+    {
         $name = htmlspecialchars($user->name, ENT_QUOTES, 'UTF-8');
         $roleLabel = htmlspecialchars($this->telegram->describeUserRole($user), ENT_QUOTES, 'UTF-8');
 
-        if ($connection->role_scope === TelegramConnection::ROLE_ADMIN) {
-            $greeting = "🎉 <b>Welcome, {$name}!</b>\n\n".
+        if ($roleScope === TelegramConnection::ROLE_ADMIN) {
+            return "🎉 <b>Welcome, {$name}!</b>\n\n".
                 "You are successfully logged in as <b>{$roleLabel}</b>.\n\n".
                 "🏪 You will now receive instant notifications here whenever a <b>new store request</b> is submitted.\n\n".
                 'Send /logout or tap <b>Logout</b> anytime to stop notifications.';
-        } else {
-            $greeting = "🎉 <b>Welcome, {$name}!</b>\n\n".
-                "You are successfully logged in as <b>{$roleLabel}</b>.\n\n".
-                "📦 You will now receive instant notifications here whenever your store receives a <b>new order</b>.\n\n".
-                'Send /logout or tap <b>Logout</b> anytime to stop notifications.';
         }
 
+        return "🎉 <b>Welcome, {$name}!</b>\n\n".
+            "You are successfully logged in as <b>{$roleLabel}</b>.\n\n".
+            "📦 You will now receive instant notifications here whenever your store receives a <b>new order</b>.\n\n".
+            'Send /logout or tap <b>Logout</b> anytime to stop notifications.';
+    }
+
+    protected function isPasswordLoginAllowed(): bool
+    {
+        return filter_var(
+            config('services.telegram.allow_password_login', env('TELEGRAM_ALLOW_PASSWORD_LOGIN', true)),
+            FILTER_VALIDATE_BOOLEAN
+        );
+    }
+
+    protected function sendPasswordLoginDisabledMessage(string $chatId): void
+    {
+        $this->clearState($chatId);
         $this->telegram->sendMessage(
             $chatId,
-            $greeting,
+            "🔗 <b>Dashboard Link Required</b>\n\n".
+            'Chat password login is disabled. Please use the <b>Connect Telegram</b> deep-link (<code>/start &lt;token&gt;</code>) from your Kova dashboard instead of entering passwords in chat.',
             null,
-            $this->loggedInKeyboard()
+            $this->exitOnlyKeyboard()
         );
     }
 
@@ -494,6 +645,11 @@ class TelegramWebhookController extends Controller
     protected function attemptKey(string $chatId): string
     {
         return "telegram_bot_attempts:{$chatId}";
+    }
+
+    protected function emailAttemptKey(string $email): string
+    {
+        return 'telegram_bot_email_attempts:'.md5(strtolower(trim($email)));
     }
 
     protected function getState(string $chatId): ?array

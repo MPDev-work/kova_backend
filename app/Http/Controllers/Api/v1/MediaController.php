@@ -109,7 +109,7 @@ class MediaController extends Controller
             'media_ids' => ['nullable', 'array', 'max:20'],
             'media_ids.*' => ['integer', 'min:1'],
             'urls' => ['nullable', 'array', 'max:20'],
-            'urls.*' => ['string', 'max:2048'],
+            'urls.*' => ['string', 'url:http,https', 'max:2048'],
         ]);
 
         $mediaIds = array_values(array_unique(array_map('intval', $validated['media_ids'] ?? [])));

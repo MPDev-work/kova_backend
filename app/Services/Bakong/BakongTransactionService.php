@@ -135,7 +135,13 @@ class BakongTransactionService
                     }
                 }
 
-                $this->notificationService->notifyOrderPaid($childOrder);
+                $childOrderId = $childOrder->id;
+                DB::afterCommit(function () use ($childOrderId): void {
+                    $freshOrder = Order::with(['store.owner', 'parent', 'items'])->find($childOrderId);
+                    if ($freshOrder) {
+                        $this->notificationService->notifyOrderPaid($freshOrder);
+                    }
+                });
             }
 
             $transaction->refresh();

@@ -2,6 +2,7 @@
 
 namespace App\Services\Bakong;
 
+use App\Models\BakongAccount;
 use App\Models\BakongTransaction;
 use App\Models\CheckoutSession;
 use App\Models\Order;
@@ -20,7 +21,7 @@ class BakongKhqrService
         protected BakongService $bakongService
     ) {}
 
-    protected function assertStoreReadyForKhqr(Store $store): \App\Models\BakongAccount
+    protected function assertStoreReadyForKhqr(Store $store): BakongAccount
     {
         $bakongAccount = $store->bakongAccount;
         $paymentConfig = $store->paymentConfiguration;
@@ -36,7 +37,20 @@ class BakongKhqrService
             ]);
         }
 
+        if ($bakongAccount->connection_status === 'invalid') {
+            throw ValidationException::withMessages([
+                'payment' => ["Store '{$store->name}' has an invalid Bakong payment account configuration."],
+            ]);
+        }
+
         $platformToken = $this->bakongService->getPlatformToken();
+
+        if (empty($platformToken) && $bakongAccount->connection_status === 'expired') {
+            throw ValidationException::withMessages([
+                'payment' => ["Store '{$store->name}' Bakong Open API token has expired. Please renew the connection."],
+            ]);
+        }
+
         $effectiveToken = $this->bakongService->resolveEffectiveToken($bakongAccount);
 
         if (empty($effectiveToken)) {
@@ -57,10 +71,6 @@ class BakongKhqrService
             throw ValidationException::withMessages([
                 'payment' => ['Platform Bakong Open API token has expired. Please contact Kova support to renew it.'],
             ]);
-        }
-
-        if ($bakongAccount->connection_status !== 'connected') {
-            $bakongAccount->update(['connection_status' => 'connected']);
         }
 
         return $bakongAccount;

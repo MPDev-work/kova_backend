@@ -10,18 +10,22 @@ use App\Models\Product;
 use App\Models\ProductAttribute;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
+use App\Models\User;
 use App\Services\Cloudinary\MediaService;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class StoreProductController extends Controller
 {
     public function __construct(
         protected MediaService $mediaService
     ) {}
+
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
@@ -43,7 +47,8 @@ class StoreProductController extends Controller
             });
         }
 
-        $products = $query->latest()->paginate($request->input('per_page', 15));
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
+        $products = $query->latest()->paginate($perPage);
 
         return $this->successResponse($products);
     }
@@ -68,14 +73,14 @@ class StoreProductController extends Controller
             'status' => ['required', 'string', 'in:draft,published,archived'],
             'is_featured' => ['nullable', 'boolean'],
             'free_shipping' => ['nullable', 'boolean'],
-            'video_url' => ['nullable', 'url'],
+            'video_url' => ['nullable', 'url:http,https'],
             'specifications' => ['nullable', 'array'],
             'seo_title' => ['nullable', 'string', 'max:255'],
             'seo_description' => ['nullable', 'string', 'max:500'],
             'seo_keywords' => ['nullable', 'string', 'max:255'],
 
             'images' => ['nullable', 'array'],
-            'images.*.image_url' => ['required', 'string', 'url'],
+            'images.*.image_url' => ['required', 'string', 'url:http,https'],
             'images.*.media_id' => ['nullable', 'integer'],
             'images.*.sort_order' => ['nullable', 'integer'],
             'images.*.is_primary' => ['nullable', 'boolean'],
@@ -90,7 +95,7 @@ class StoreProductController extends Controller
             'variants.*.price' => ['required', 'numeric', 'min:0'],
             'variants.*.stock_quantity' => ['required', 'integer', 'min:0'],
             'variants.*.attributes' => ['nullable', 'array'],
-            'variants.*.image_url' => ['nullable', 'string', 'url'],
+            'variants.*.image_url' => ['nullable', 'string', 'url:http,https'],
         ]);
 
         $product = DB::transaction(function () use ($store, $validated, $request) {
@@ -108,7 +113,7 @@ class StoreProductController extends Controller
             ]));
 
             if (! empty($validated['images'])) {
-                $this->syncProductImages($product, $validated['images']);
+                $this->syncProductImages($product, $validated['images'], $request->user());
             }
 
             if (! empty($validated['attributes'])) {
@@ -189,7 +194,7 @@ class StoreProductController extends Controller
             'status' => ['sometimes', 'string', 'in:draft,published,archived'],
             'is_featured' => ['nullable', 'boolean'],
             'free_shipping' => ['nullable', 'boolean'],
-            'video_url' => ['nullable', 'url'],
+            'video_url' => ['nullable', 'url:http,https'],
             'specifications' => ['nullable', 'array'],
             'seo_title' => ['nullable', 'string', 'max:255'],
             'seo_description' => ['nullable', 'string', 'max:500'],
@@ -197,7 +202,7 @@ class StoreProductController extends Controller
 
             'images' => ['sometimes', 'array', 'max:8'],
             'images.*.id' => ['nullable', 'integer'],
-            'images.*.image_url' => ['required', 'string', 'url'],
+            'images.*.image_url' => ['required', 'string', 'url:http,https'],
             'images.*.media_id' => ['nullable', 'integer'],
             'images.*.sort_order' => ['nullable', 'integer'],
             'images.*.is_primary' => ['nullable', 'boolean'],
@@ -215,16 +220,17 @@ class StoreProductController extends Controller
 
         $removedImages = [];
 
-        DB::transaction(function () use ($product, $validated, &$removedImages) {
+        DB::transaction(function () use ($product, $validated, $request, &$removedImages) {
             $product->update(Arr::except($validated, ['images']));
 
             if (array_key_exists('images', $validated)) {
-                $removedImages = $this->syncProductImages($product, $validated['images'] ?? []);
+                $removedImages = $this->syncProductImages($product, $validated['images'] ?? [], $request->user());
             }
         });
 
         if (! empty($removedImages)) {
-            $this->mediaService->scheduleBulkDelete(
+            $this->mediaService->scheduleBulkDeleteForUser(
+                $request->user(),
                 array_map(static fn (array $oldImg) => [
                     'url' => $oldImg['image_url'] ?? null,
                     'media_id' => $oldImg['media_id'] ?? null,
@@ -239,12 +245,40 @@ class StoreProductController extends Controller
         );
     }
 
-    protected function syncProductImages(Product $product, array $images): array
+    protected function syncProductImages(Product $product, array $images, ?User $user = null): array
     {
+        $normalizedImages = array_values($images);
+        $validatedMediaById = [];
+
+        foreach ($normalizedImages as $idx => $img) {
+            if (! isset($img['media_id']) || $img['media_id'] === null) {
+                continue;
+            }
+
+            $mediaId = (int) $img['media_id'];
+            $media = Media::find($mediaId);
+            if (! $media) {
+                throw ValidationException::withMessages([
+                    "images.{$idx}.media_id" => ['The selected media asset does not exist.'],
+                ]);
+            }
+
+            $belongsToStore = $media->store_id !== null && (int) $media->store_id === (int) $product->store_id;
+            $belongsToUser = $user !== null
+                ? (int) $media->user_id === (int) $user->id
+                : ($product->store && (int) $media->user_id === (int) $product->store->user_id);
+
+            if (! $belongsToStore && ! $belongsToUser) {
+                throw new AuthorizationException('You are not authorized to attach this media asset.');
+            }
+
+            $validatedMediaById[$mediaId] = $media;
+        }
+
         $existingImages = $product->images()->get();
         $existingById = $existingImages->keyBy('id');
 
-        $keptUrls = collect($images)
+        $keptUrls = collect($normalizedImages)
             ->pluck('image_url')
             ->filter()
             ->values()
@@ -262,24 +296,24 @@ class StoreProductController extends Controller
 
         $product->images()->delete();
 
-        if (empty($images)) {
+        if (empty($normalizedImages)) {
             return $removedImages;
         }
 
         $primaryIdx = 0;
-        foreach ($images as $idx => $img) {
+        foreach ($normalizedImages as $idx => $img) {
             if (! empty($img['is_primary'])) {
                 $primaryIdx = $idx;
                 break;
             }
         }
 
-        foreach (array_values($images) as $idx => $img) {
+        foreach ($normalizedImages as $idx => $img) {
             $existing = isset($img['id']) ? $existingById->get((int) $img['id']) : null;
-            $mediaId = $img['media_id'] ?? $existing?->media_id;
+            $mediaId = isset($img['media_id']) ? (int) $img['media_id'] : $existing?->media_id;
             $publicId = $existing?->public_id;
-            if (! $publicId && $mediaId) {
-                $publicId = Media::where('id', $mediaId)->value('public_id');
+            if (! $publicId && $mediaId && isset($validatedMediaById[$mediaId])) {
+                $publicId = $validatedMediaById[$mediaId]->public_id;
             }
 
             ProductImage::create([
@@ -330,7 +364,7 @@ class StoreProductController extends Controller
         }
 
         if (! empty($cleanupTargets)) {
-            $this->mediaService->scheduleBulkDelete($cleanupTargets);
+            $this->mediaService->scheduleBulkDeleteForUser($request->user(), $cleanupTargets);
         }
 
         return $this->successResponse(null, 'Product deleted.');

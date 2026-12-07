@@ -84,7 +84,7 @@ class CartController extends Controller
     public function bulkRemoveItems(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'item_ids' => ['required', 'array', 'min:1'],
+            'item_ids' => ['required', 'array', 'min:1', 'max:100'],
             'item_ids.*' => ['required', 'integer', 'min:1'],
         ]);
 

@@ -22,11 +22,13 @@ class OrderController extends Controller
     {
         $user = $request->user();
 
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
+
         $orders = Order::where('user_id', $user->id)
             ->parents()
             ->with(['children.store', 'children.items.product.primaryImage', 'children.bakongTransaction'])
             ->latest()
-            ->paginate($request->input('per_page', 15));
+            ->paginate($perPage);
 
         return $this->successResponse($orders);
     }

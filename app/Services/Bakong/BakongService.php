@@ -139,12 +139,7 @@ class BakongService
 
     public function getCandidateApiUrls(): array
     {
-        $primary = $this->getApiUrl();
-        $alternate = $primary === self::SIT_API_URL
-            ? self::PRODUCTION_API_URL
-            : self::SIT_API_URL;
-
-        return array_values(array_unique([$primary, $alternate]));
+        return [$this->getApiUrl()];
     }
 
     public function checkBakongAccount(string $accountId, ?string $token = null): array

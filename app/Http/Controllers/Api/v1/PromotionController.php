@@ -15,6 +15,11 @@ class PromotionController extends Controller
         $query = Promotion::where('is_active', true)
             ->where(fn ($q) => $q->whereNull('start_date')->orWhere('start_date', '<=', $now))
             ->where(fn ($q) => $q->whereNull('end_date')->orWhere('end_date', '>=', $now))
+            ->where(fn ($q) => $q->whereNull('usage_limit')->orWhereNull('total_used')->orWhereColumn('total_used', '<', 'usage_limit'))
+            ->where(function ($q) {
+                $q->whereNull('store_id')
+                    ->orWhereHas('store', fn ($sq) => $sq->where('status', 'approved'));
+            })
             ->with('store:id,name,slug,logo,is_verified');
 
         if ($request->filled('store_id')) {
@@ -36,11 +41,11 @@ class PromotionController extends Controller
         ]);
 
         $code = strtoupper(trim($request->input('code')));
-        $promotion = Promotion::with('store:id,name,slug,logo,is_verified')
+        $promotion = Promotion::with('store:id,name,slug,logo,is_verified,status')
             ->where('code', $code)
             ->first();
 
-        if (! $promotion || ! $promotion->isValid()) {
+        if (! $promotion || ! $promotion->isValid() || ($promotion->store_id !== null && $promotion->store?->status !== 'approved')) {
             return $this->errorResponse('This promotion code is invalid or has expired.', null, 422);
         }
 

@@ -87,10 +87,11 @@ class BakongVerificationService
 
                 if ($isUnauthorized) {
                     $unauthorizedCount++;
+
                     continue;
                 }
 
-                if ($bakongAccount->connection_status !== 'connected') {
+                if (! $usingPlatformToken && $bakongAccount->connection_status === 'expired') {
                     $bakongAccount->update([
                         'connection_status' => 'connected',
                         'last_checked_at' => now(),

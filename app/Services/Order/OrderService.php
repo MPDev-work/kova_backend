@@ -18,9 +18,13 @@ use App\Models\Store;
 use App\Models\User;
 use App\Models\UserNotification;
 use App\Services\Bakong\BakongKhqrService;
+use App\Services\Bakong\BakongTransactionService;
+use App\Services\Bakong\BakongVerificationService;
 use App\Services\Notification\TelegramNotificationService;
 use App\Services\Shipping\ShippingService;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -144,6 +148,7 @@ class OrderService
             $isBuyNow = $resolved['is_buy_now'];
             $cart = $resolved['cart'];
             $checkedOutCartItemIds = $resolved['cart_item_ids'];
+            $reserved = $this->getActiveReservedQuantities();
 
             $storeGroups = $cartItems->groupBy('store_id');
             $parentOrderNumber = 'ORD-'.date('Ymd').'-'.strtoupper(Str::random(6));
@@ -206,13 +211,15 @@ class OrderService
                         $variant = ProductVariant::where('product_id', $product->id)
                             ->lockForUpdate()
                             ->findOrFail($item->product_variant_id);
-                        if ($variant->stock_quantity < $neededQty) {
+                        $availableQty = max(0, (int) $variant->stock_quantity - ($reserved['variants'][$variant->id] ?? 0));
+                        if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for variant {$variant->name} of {$product->name}."],
                             ]);
                         }
                     } else {
-                        if ($product->stock_quantity < $neededQty) {
+                        $availableQty = max(0, (int) $product->stock_quantity - ($reserved['products'][$product->id] ?? 0));
+                        if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for product {$product->name}."],
                             ]);
@@ -321,15 +328,7 @@ class OrderService
                         'attributes_snapshot' => $v?->attributes,
                     ]);
 
-                    if ($v) {
-                        $v->decrement('stock_quantity', $pItem['quantity']);
-                        $deductProductStock = min($prod->stock_quantity, $pItem['quantity']);
-                        if ($deductProductStock > 0) {
-                            $prod->decrement('stock_quantity', $deductProductStock);
-                        }
-                    } else {
-                        $prod->decrement('stock_quantity', $pItem['quantity']);
-                    }
+                    $this->deductStockAtomically($prod, $v, (int) $pItem['quantity']);
 
                     InventoryMovement::create([
                         'store_id' => $store->id,
@@ -456,11 +455,19 @@ class OrderService
             $staleSessions = CheckoutSession::where('user_id', $user->id)
                 ->where('status', 'pending')
                 ->whereNull('parent_order_id')
+                ->lockForUpdate()
                 ->get();
             foreach ($staleSessions as $stale) {
-                $stale->bakongTransactions()->where('payment_status', 'pending')->delete();
+                if ($stale->bakongTransactions()->where('payment_status', 'successful')->exists()) {
+                    continue;
+                }
+                $stale->bakongTransactions()
+                    ->where('payment_status', 'pending')
+                    ->update(['payment_status' => 'expired']);
                 $stale->update(['status' => 'cancelled']);
             }
+
+            $reserved = $this->getActiveReservedQuantities();
 
             $storeGroups = $cartItems->groupBy('store_id');
             $parentSubtotal = 0.00;
@@ -484,7 +491,7 @@ class OrderService
                 $cumulativeQtyBySku = [];
 
                 foreach ($items as $item) {
-                    $product = Product::findOrFail($item->product_id);
+                    $product = Product::lockForUpdate()->findOrFail($item->product_id);
                     if ($product->status !== 'published') {
                         throw ValidationException::withMessages([
                             'product' => ["Product '{$product->name}' is no longer available for purchase."],
@@ -498,14 +505,17 @@ class OrderService
                     $variant = null;
                     if ($item->product_variant_id) {
                         $variant = ProductVariant::where('product_id', $product->id)
+                            ->lockForUpdate()
                             ->findOrFail($item->product_variant_id);
-                        if ($variant->stock_quantity < $neededQty) {
+                        $availableQty = max(0, (int) $variant->stock_quantity - ($reserved['variants'][$variant->id] ?? 0));
+                        if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for variant {$variant->name} of {$product->name}."],
                             ]);
                         }
                     } else {
-                        if ($product->stock_quantity < $neededQty) {
+                        $availableQty = max(0, (int) $product->stock_quantity - ($reserved['products'][$product->id] ?? 0));
+                        if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
                                 'stock' => ["Not enough stock for product {$product->name}."],
                             ]);
@@ -757,18 +767,7 @@ class OrderService
                         'attributes_snapshot' => $itemData['attributes_snapshot'] ?? null,
                     ]);
 
-                    if ($variant) {
-                        $deductVar = min((int) $variant->stock_quantity, $qty);
-                        if ($deductVar > 0) {
-                            $variant->decrement('stock_quantity', $deductVar);
-                        }
-                    }
-                    if ($product) {
-                        $deductProd = min((int) $product->stock_quantity, $qty);
-                        if ($deductProd > 0) {
-                            $product->decrement('stock_quantity', $deductProd);
-                        }
-                    }
+                    $this->deductStockAtomically($product, $variant, $qty);
 
                     if ($product) {
                         InventoryMovement::create([
@@ -844,18 +843,187 @@ class OrderService
 
     public function cancelCheckoutSession(CheckoutSession $session): void
     {
+        $session->loadMissing('bakongTransactions.store.bakongAccount');
+
+        if ($session->bakongTransactions->contains(fn (BakongTransaction $tx) => $tx->payment_status === 'successful')) {
+            throw ValidationException::withMessages([
+                'payment' => ['Cannot cancel checkout session because payment has already been completed.'],
+            ]);
+        }
+
+        if ($session->parent_order_id !== null) {
+            return;
+        }
+
+        $pendingTransactions = $session->bakongTransactions
+            ->where('payment_status', 'pending');
+
+        if ($pendingTransactions->isNotEmpty() && $this->shouldVerifyBakongOnCancel()) {
+            $verificationService = app(BakongVerificationService::class);
+            $transactionService = app(BakongTransactionService::class);
+
+            foreach ($pendingTransactions as $pendingTx) {
+                try {
+                    $verification = $verificationService->verifyTransaction($pendingTx, true);
+                } catch (\Throwable) {
+                    $verification = null;
+                }
+
+                if (is_array($verification) && ! empty($verification['verified'])) {
+                    $transactionService->markAsSuccessful($pendingTx, $verification);
+
+                    throw ValidationException::withMessages([
+                        'payment' => ['Cannot cancel checkout session because payment has already been completed.'],
+                    ]);
+                }
+            }
+        }
+
         DB::transaction(function () use ($session): void {
             $locked = CheckoutSession::lockForUpdate()->find($session->id);
-            if (! $locked || $locked->parent_order_id !== null) {
+            if (! $locked) {
+                return;
+            }
+
+            if ($locked->bakongTransactions()->where('payment_status', 'successful')->exists()) {
+                throw ValidationException::withMessages([
+                    'payment' => ['Cannot cancel checkout session because payment has already been completed.'],
+                ]);
+            }
+
+            if ($locked->parent_order_id !== null) {
                 return;
             }
 
             $locked->bakongTransactions()
                 ->where('payment_status', 'pending')
-                ->delete();
+                ->update(['payment_status' => 'failed']);
 
             $locked->update(['status' => 'cancelled']);
         });
+    }
+
+    /**
+     * Compute stock quantities reserved by active unexpired pending KHQR checkout sessions.
+     *
+     * @return array{products: array<int, int>, variants: array<int, int>}
+     */
+    protected function getActiveReservedQuantities(?int $excludeSessionId = null): array
+    {
+        $productReserved = [];
+        $variantReserved = [];
+
+        $activeSessions = CheckoutSession::query()
+            ->where('status', 'pending')
+            ->whereNull('parent_order_id')
+            ->where('expires_at', '>', now())
+            ->when($excludeSessionId !== null, fn ($q) => $q->where('id', '!=', $excludeSessionId))
+            ->lockForUpdate()
+            ->get(['id', 'checkout_snapshot']);
+
+        foreach ($activeSessions as $activeSession) {
+            $packages = $activeSession->checkout_snapshot['packages'] ?? [];
+            if (! is_array($packages)) {
+                continue;
+            }
+
+            foreach ($packages as $pkg) {
+                $items = $pkg['items'] ?? [];
+                if (! is_array($items)) {
+                    continue;
+                }
+
+                foreach ($items as $snapshotItem) {
+                    $qty = max(0, (int) ($snapshotItem['quantity'] ?? 0));
+                    if ($qty <= 0) {
+                        continue;
+                    }
+
+                    $productId = ! empty($snapshotItem['product_id']) ? (int) $snapshotItem['product_id'] : null;
+                    $variantId = ! empty($snapshotItem['product_variant_id']) ? (int) $snapshotItem['product_variant_id'] : null;
+
+                    if ($variantId !== null) {
+                        $variantReserved[$variantId] = ($variantReserved[$variantId] ?? 0) + $qty;
+                    }
+                    if ($productId !== null) {
+                        $productReserved[$productId] = ($productReserved[$productId] ?? 0) + $qty;
+                    }
+                }
+            }
+        }
+
+        return [
+            'products' => $productReserved,
+            'variants' => $variantReserved,
+        ];
+    }
+
+    /**
+     * Atomically verify and decrement stock under an active DB transaction so stock never goes negative.
+     */
+    protected function deductStockAtomically(?Product $product, ?ProductVariant $variant, int $quantity): void
+    {
+        if ($variant) {
+            $affected = ProductVariant::where('id', $variant->id)
+                ->where('stock_quantity', '>=', $quantity)
+                ->decrement('stock_quantity', $quantity);
+
+            if ($affected === 0) {
+                throw ValidationException::withMessages([
+                    'stock' => ["Not enough stock for variant {$variant->name} of ".($product?->name ?? 'product').'.'],
+                ]);
+            }
+
+            if ($product) {
+                $currentProductStock = (int) Product::where('id', $product->id)->value('stock_quantity');
+                $deductProd = min($currentProductStock, $quantity);
+                if ($deductProd > 0) {
+                    Product::where('id', $product->id)
+                        ->where('stock_quantity', '>=', $deductProd)
+                        ->decrement('stock_quantity', $deductProd);
+                }
+            }
+
+            return;
+        }
+
+        if ($product) {
+            $affected = Product::where('id', $product->id)
+                ->where('stock_quantity', '>=', $quantity)
+                ->decrement('stock_quantity', $quantity);
+
+            if ($affected === 0) {
+                throw ValidationException::withMessages([
+                    'stock' => ["Not enough stock for product {$product->name}."],
+                ]);
+            }
+        }
+    }
+
+    /**
+     * Avoid making live external Bakong HTTP calls during offline unit tests unless HTTP or the service is faked/mocked.
+     */
+    protected function shouldVerifyBakongOnCancel(): bool
+    {
+        if (! app()->runningUnitTests()) {
+            return true;
+        }
+
+        $verificationService = app(BakongVerificationService::class);
+        if (get_class($verificationService) !== BakongVerificationService::class) {
+            return true;
+        }
+
+        $httpFactory = Http::getFacadeRoot();
+        if (is_object($httpFactory) && property_exists($httpFactory, 'stubCallbacks')) {
+            $prop = new \ReflectionProperty($httpFactory, 'stubCallbacks');
+            $callbacks = $prop->getValue($httpFactory);
+            if ($callbacks instanceof Collection && $callbacks->isNotEmpty()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function cancelOrder(

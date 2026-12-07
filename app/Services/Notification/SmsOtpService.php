@@ -16,11 +16,17 @@ class SmsOtpService
             'plasgate' => $this->sendViaPlasGate($phoneE164, $message),
             'twilio' => $this->sendViaTwilio($phoneE164, $message),
             'vonage' => $this->sendViaVonage($phoneE164, $message),
-            default => [
-                'sent' => false,
-                'provider' => $driver ?: 'none',
-                'error' => 'SMS OTP delivery is not configured yet. Please set SMS_DRIVER (plasgate, twilio, or vonage) and its API credentials in backend/.env.',
-            ],
+            default => (function () use ($driver): array {
+                Log::warning('SMS OTP delivery is not configured (SMS_DRIVER missing or unsupported).', [
+                    'driver' => $driver ?: 'none',
+                ]);
+
+                return [
+                    'sent' => false,
+                    'provider' => $driver ?: 'none',
+                    'error' => 'SMS verification is currently unavailable. Please try again later or use email verification.',
+                ];
+            })(),
         };
     }
 
@@ -32,10 +38,12 @@ class SmsOtpService
         $baseUrl = rtrim((string) config('services.sms.plasgate.url', 'https://cloudapi.plasgate.com/rest/send'), '/');
 
         if ($privateKey === '' || $secret === '') {
+            Log::warning('PlasGate SMS credentials (PLASGATE_PRIVATE_KEY / PLASGATE_SECRET) are missing.');
+
             return [
                 'sent' => false,
                 'provider' => 'plasgate',
-                'error' => 'PlasGate SMS credentials (PLASGATE_PRIVATE_KEY and PLASGATE_SECRET) are missing in backend/.env.',
+                'error' => 'SMS verification is currently unavailable. Please try again later.',
             ];
         }
 
@@ -68,7 +76,7 @@ class SmsOtpService
             return [
                 'sent' => false,
                 'provider' => 'plasgate',
-                'error' => 'Unable to deliver SMS via PlasGate right now. Please verify your PlasGate credentials and balance.',
+                'error' => 'Unable to send SMS verification code right now. Please try again shortly.',
             ];
         } catch (\Throwable $e) {
             Log::warning('PlasGate SMS OTP exception: '.$e->getMessage());
@@ -76,7 +84,7 @@ class SmsOtpService
             return [
                 'sent' => false,
                 'provider' => 'plasgate',
-                'error' => 'Unable to reach PlasGate SMS gateway. Please try again shortly.',
+                'error' => 'Unable to send SMS verification code right now. Please try again shortly.',
             ];
         }
     }
@@ -88,10 +96,12 @@ class SmsOtpService
         $from = trim((string) config('services.sms.twilio.from', ''));
 
         if ($sid === '' || $token === '' || $from === '') {
+            Log::warning('Twilio SMS credentials (TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM) are missing.');
+
             return [
                 'sent' => false,
                 'provider' => 'twilio',
-                'error' => 'Twilio SMS credentials (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM) are missing in backend/.env.',
+                'error' => 'SMS verification is currently unavailable. Please try again later.',
             ];
         }
 
@@ -122,7 +132,7 @@ class SmsOtpService
             return [
                 'sent' => false,
                 'provider' => 'twilio',
-                'error' => $detail !== '' ? "Twilio SMS failed: {$detail}" : 'Unable to deliver SMS via Twilio right now.',
+                'error' => 'Unable to send SMS verification code right now. Please try again shortly.',
             ];
         } catch (\Throwable $e) {
             Log::warning('Twilio SMS OTP exception: '.$e->getMessage());
@@ -130,7 +140,7 @@ class SmsOtpService
             return [
                 'sent' => false,
                 'provider' => 'twilio',
-                'error' => 'Unable to reach Twilio SMS gateway. Please try again shortly.',
+                'error' => 'Unable to send SMS verification code right now. Please try again shortly.',
             ];
         }
     }
@@ -142,10 +152,12 @@ class SmsOtpService
         $from = trim((string) config('services.sms.vonage.from', 'Kova'));
 
         if ($apiKey === '' || $apiSecret === '') {
+            Log::warning('Vonage SMS credentials (VONAGE_API_KEY / VONAGE_API_SECRET) are missing.');
+
             return [
                 'sent' => false,
                 'provider' => 'vonage',
-                'error' => 'Vonage SMS credentials (VONAGE_API_KEY and VONAGE_API_SECRET) are missing in backend/.env.',
+                'error' => 'SMS verification is currently unavailable. Please try again later.',
             ];
         }
 
@@ -177,7 +189,7 @@ class SmsOtpService
             return [
                 'sent' => false,
                 'provider' => 'vonage',
-                'error' => $detail !== '' ? "Vonage SMS failed: {$detail}" : 'Unable to deliver SMS via Vonage right now.',
+                'error' => 'Unable to send SMS verification code right now. Please try again shortly.',
             ];
         } catch (\Throwable $e) {
             Log::warning('Vonage SMS OTP exception: '.$e->getMessage());
@@ -185,7 +197,7 @@ class SmsOtpService
             return [
                 'sent' => false,
                 'provider' => 'vonage',
-                'error' => 'Unable to reach Vonage SMS gateway. Please try again shortly.',
+                'error' => 'Unable to send SMS verification code right now. Please try again shortly.',
             ];
         }
     }

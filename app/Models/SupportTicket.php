@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Carbon;
 
 class SupportTicket extends Model
 {
@@ -86,6 +87,7 @@ class SupportTicket extends Model
                 if ($latest->is_admin_reply) {
                     return false;
                 }
+
                 return $this->staff_last_read_at === null || $latest->created_at->gt($this->staff_last_read_at);
             }
 
@@ -127,7 +129,7 @@ class SupportTicket extends Model
             $latestAdminActive = User::whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'root_admin']))
                 ->max('last_active_at');
             if ($latestAdminActive) {
-                $parsed = \Illuminate\Support\Carbon::parse($latestAdminActive);
+                $parsed = Carbon::parse($latestAdminActive);
                 $peerOnline = $parsed->gt(now()->subMinutes(2));
                 $peerLastActive = $parsed->toISOString();
             }
@@ -196,10 +198,39 @@ class SupportTicket extends Model
             }
         }
 
-        $targets = array_map(
-            static fn ($url) => ['url' => (string) $url],
-            array_values(array_unique(array_filter($urls)))
-        );
+        $uniqueUrls = array_values(array_unique(array_filter(
+            $urls,
+            static fn ($url) => is_string($url) && trim($url) !== ''
+        )));
+
+        if (empty($uniqueUrls)) {
+            return;
+        }
+
+        $ticketOwner = $this->relationLoaded('user') ? $this->user : $this->user()->first();
+        $targets = [];
+
+        foreach ($uniqueUrls as $url) {
+            $media = $mediaService->resolveMedia($url);
+            if (! $media) {
+                continue;
+            }
+
+            $belongsToTicket = (int) $media->user_id === (int) $this->user_id
+                || ($this->store_id !== null && $media->store_id !== null && (int) $media->store_id === (int) $this->store_id)
+                || ($ticketOwner !== null && $mediaService->canUserDeleteMedia($media, $ticketOwner));
+
+            if (! $belongsToTicket) {
+                continue;
+            }
+
+            $targets[] = [
+                'media_id' => $media->id,
+                'url' => $media->secure_url,
+                'public_id' => $media->public_id,
+                'resource_type' => $media->resource_type ?: 'image',
+            ];
+        }
 
         if (! empty($targets)) {
             $mediaService->scheduleBulkDelete($targets);

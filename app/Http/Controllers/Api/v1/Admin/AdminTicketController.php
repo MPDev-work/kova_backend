@@ -96,14 +96,26 @@ class AdminTicketController extends Controller
         $validated = $request->validate([
             'message' => ['nullable', 'required_without_all:attachments,metadata', 'string', 'max:5000'],
             'attachments' => ['nullable', 'array', 'max:6'],
-            'attachments.*' => ['string', 'url', 'max:1000'],
-            'metadata' => ['nullable', 'array'],
+            'attachments.*' => ['string', 'url:http,https', 'max:1000'],
+            'metadata' => [
+                'nullable',
+                'array',
+                function (string $attribute, mixed $value, \Closure $fail): void {
+                    if (! is_array($value)) {
+                        return;
+                    }
+                    $encoded = json_encode($value);
+                    if ($encoded === false || strlen($encoded) > 16384) {
+                        $fail('The metadata payload must not exceed 16 KB.');
+                    }
+                },
+            ],
         ]);
 
         $ticket = SupportTicket::whereNull('store_id')->findOrFail($id);
 
         if ($ticket->blocked_by_user_id !== null) {
-            return $this->errorResponse('This conversation is blocked.', 403);
+            return $this->errorResponse('This conversation is blocked.', null, 403);
         }
 
         $attachments = array_values(array_filter($validated['attachments'] ?? []));
@@ -195,7 +207,7 @@ class AdminTicketController extends Controller
     {
         $validated = $request->validate([
             'action' => ['required', 'string', 'in:mark_read,delete,block,unblock'],
-            'ticket_ids' => ['required', 'array', 'min:1'],
+            'ticket_ids' => ['required', 'array', 'min:1', 'max:100'],
             'ticket_ids.*' => ['integer'],
         ]);
 

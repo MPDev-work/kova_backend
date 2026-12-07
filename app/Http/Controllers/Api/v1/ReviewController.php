@@ -3,7 +3,6 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
-use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
 use App\Models\Review;
@@ -17,13 +16,16 @@ class ReviewController extends Controller
     public function __construct(
         protected MediaService $mediaService
     ) {}
+
     public function productReviews(int $productId, Request $request): JsonResponse
     {
+        $perPage = min(max((int) $request->input('per_page', 10), 1), 100);
+
         $reviews = Review::where('product_id', $productId)
             ->where('status', 'approved')
             ->with(['user:id,name,avatar', 'images'])
             ->latest()
-            ->paginate($request->input('per_page', 10));
+            ->paginate($perPage);
 
         $stats = [
             'total_reviews' => Review::where('product_id', $productId)->where('status', 'approved')->count(),
@@ -45,7 +47,7 @@ class ReviewController extends Controller
             'title' => ['nullable', 'string', 'max:255'],
             'comment' => ['required', 'string', 'min:5', 'max:2000'],
             'image_urls' => ['nullable', 'array'],
-            'image_urls.*' => ['string', 'url'],
+            'image_urls.*' => ['string', 'url:http,https'],
         ]);
 
         $user = $request->user();
@@ -118,16 +120,37 @@ class ReviewController extends Controller
 
     public function destroy(int $id, Request $request): JsonResponse
     {
-        $review = Review::where('user_id', $request->user()->id)
+        $user = $request->user();
+        $review = Review::where('user_id', $user->id)
             ->with('images')
             ->findOrFail($id);
 
-        $imageUrls = $review->images->pluck('image_url')->filter()->values()->all();
+        $images = $review->images->all();
         $review->images()->delete();
         $review->delete();
 
-        foreach ($imageUrls as $url) {
-            $this->mediaService->deleteByUrlOrMedia($url);
+        $targets = [];
+        foreach ($images as $image) {
+            $media = $this->mediaService->resolveMedia(
+                $image->image_url ?: null,
+                $image->media_id ? (int) $image->media_id : null
+            );
+
+            if (! $media || ! $this->mediaService->canUserDeleteMedia($media, $user)) {
+                continue;
+            }
+
+            $targets[] = [
+                'media_id' => $media->id,
+                'url' => $media->secure_url,
+                'public_id' => $media->public_id,
+                'resource_type' => $media->resource_type ?: 'image',
+                'user_id' => $user->id,
+            ];
+        }
+
+        if (! empty($targets)) {
+            $this->mediaService->scheduleBulkDelete($targets);
         }
 
         return $this->successResponse(null, 'Review deleted successfully.');

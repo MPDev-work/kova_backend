@@ -28,7 +28,10 @@ class AdminStoreApplicationController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        $applications = $query->latest()->paginate($request->input('per_page', 15));
+        $rawPerPage = $request->input('per_page');
+        $perPage = ($rawPerPage === null || $rawPerPage === '') ? 15 : max(1, min(100, (int) $rawPerPage));
+
+        $applications = $query->latest()->paginate($perPage);
 
         return $this->successResponse($applications);
     }

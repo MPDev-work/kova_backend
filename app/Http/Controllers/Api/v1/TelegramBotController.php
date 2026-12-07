@@ -3,15 +3,47 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
+use App\Models\PlatformSetting;
 use App\Services\Notification\TelegramNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
 
 class TelegramBotController extends Controller
 {
     public function __construct(
         protected TelegramNotificationService $telegram
     ) {}
+
+    public function generateLinkToken(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return $this->errorResponse('Unauthenticated.', null, 401);
+        }
+
+        $user->loadMissing(['roles', 'store']);
+        if ($user->status !== 'active' || ! $user->canUseTelegramBot()) {
+            return $this->errorResponse('Only sellers and admins can link a Telegram account.', null, 403);
+        }
+
+        $token = Str::random(32);
+        Cache::put("telegram_link_token:{$token}", ['user_id' => $user->id], now()->addMinutes(5));
+
+        $rawUsername = trim((string) PlatformSetting::get('telegram_bot_username', ''));
+        if ($rawUsername === '') {
+            $rawUsername = trim((string) config('services.telegram.bot_username', ''));
+        }
+        $botUsername = ltrim($rawUsername, '@');
+        $deepLink = $botUsername !== '' ? "https://t.me/{$botUsername}?start={$token}" : null;
+
+        return $this->successResponse([
+            'token' => $token,
+            'deep_link' => $deepLink,
+            'expires_in_seconds' => 300,
+        ], 'Telegram link token generated.');
+    }
 
     public function syncWebhook(Request $request): JsonResponse
     {

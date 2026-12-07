@@ -152,6 +152,8 @@ class UserController extends Controller
             'channel' => $channel,
             'target' => $target,
             'code_hash' => Hash::make($code),
+            'attempts' => 0,
+            'locked_until' => null,
             'expires_at' => $expiresAt,
             'created_at' => now(),
             'updated_at' => now(),
@@ -205,27 +207,15 @@ class UserController extends Controller
         ]);
 
         $channel = $validated['channel'];
+        $record = $this->verifyUserVerificationCode(
+            $user,
+            $channel,
+            $validated['code'],
+            'No active verification code found. Please request a new code.'
+        );
 
-        $record = DB::table('user_verification_codes')
-            ->where('user_id', $user->id)
-            ->where('channel', $channel)
-            ->latest('id')
-            ->first();
-
-        if (! $record) {
-            return $this->errorResponse('No active verification code found. Please request a new code.', null, 422);
-        }
-
-        if (now()->gt($record->expires_at)) {
-            DB::table('user_verification_codes')->where('id', $record->id)->delete();
-
-            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
-        }
-
-        if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
-                'code' => ['That verification code is not correct. Please check and try again.'],
-            ], 422);
+        if ($record instanceof JsonResponse) {
+            return $record;
         }
 
         if ($channel === 'email') {
@@ -310,6 +300,17 @@ class UserController extends Controller
         $user->password = Hash::make($validated['password']);
         $user->save();
 
+        $currentToken = $user->currentAccessToken();
+        $currentTokenId = $currentToken && isset($currentToken->id) && is_numeric($currentToken->id)
+            ? (int) $currentToken->id
+            : null;
+
+        if ($currentTokenId !== null) {
+            $user->tokens()->where('id', '!=', $currentTokenId)->delete();
+        } else {
+            $user->tokens()->delete();
+        }
+
         AuditLog::log('password_changed', get_class($user), $user->id, null, null, null, $user->id);
 
         return $this->successResponse(null, 'Password changed successfully.');
@@ -386,6 +387,8 @@ class UserController extends Controller
             'channel' => $codeChannel,
             'target' => $target,
             'code_hash' => Hash::make($code),
+            'attempts' => 0,
+            'locked_until' => null,
             'expires_at' => $expiresAt,
             'created_at' => now(),
             'updated_at' => now(),
@@ -449,26 +452,15 @@ class UserController extends Controller
         $channel = $validated['channel'];
         $codeChannel = $channel === 'email' ? 'change_email' : 'change_phone';
 
-        $record = DB::table('user_verification_codes')
-            ->where('user_id', $user->id)
-            ->where('channel', $codeChannel)
-            ->latest('id')
-            ->first();
+        $record = $this->verifyUserVerificationCode(
+            $user,
+            $codeChannel,
+            $validated['code'],
+            'No pending verification code found. Please request a new code.'
+        );
 
-        if (! $record) {
-            return $this->errorResponse('No pending verification code found. Please request a new code.', null, 422);
-        }
-
-        if (now()->gt($record->expires_at)) {
-            DB::table('user_verification_codes')->where('id', $record->id)->delete();
-
-            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
-        }
-
-        if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
-                'code' => ['That verification code is not correct. Please check and try again.'],
-            ], 422);
+        if ($record instanceof JsonResponse) {
+            return $record;
         }
 
         if ($channel === 'email') {
@@ -550,6 +542,8 @@ class UserController extends Controller
             'channel' => $codeChannel,
             'target' => $target,
             'code_hash' => Hash::make($code),
+            'attempts' => 0,
+            'locked_until' => null,
             'expires_at' => $expiresAt,
             'created_at' => now(),
             'updated_at' => now(),
@@ -599,30 +593,23 @@ class UserController extends Controller
     {
         $user = $request->user();
 
+        if ($user->isAdmin()) {
+            return $this->errorResponse('Root administrator accounts cannot be deactivated.', null, 403);
+        }
+
         $validated = $request->validate([
             'code' => ['required', 'string', 'digits:6'],
         ]);
 
-        $record = DB::table('user_verification_codes')
-            ->where('user_id', $user->id)
-            ->where('channel', 'act_deactivate')
-            ->latest('id')
-            ->first();
+        $record = $this->verifyUserVerificationCode(
+            $user,
+            'act_deactivate',
+            $validated['code'],
+            'Please request a verification code first.'
+        );
 
-        if (! $record) {
-            return $this->errorResponse('Please request a verification code first.', null, 422);
-        }
-
-        if (now()->gt($record->expires_at)) {
-            DB::table('user_verification_codes')->where('id', $record->id)->delete();
-
-            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
-        }
-
-        if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
-                'code' => ['That verification code is not correct. Please check and try again.'],
-            ], 422);
+        if ($record instanceof JsonResponse) {
+            return $record;
         }
 
         DB::table('user_verification_codes')
@@ -644,30 +631,23 @@ class UserController extends Controller
     {
         $user = $request->user();
 
+        if ($user->isAdmin()) {
+            return $this->errorResponse('Root administrator accounts cannot be deleted.', null, 403);
+        }
+
         $validated = $request->validate([
             'code' => ['required', 'string', 'digits:6'],
         ]);
 
-        $record = DB::table('user_verification_codes')
-            ->where('user_id', $user->id)
-            ->where('channel', 'act_delete')
-            ->latest('id')
-            ->first();
+        $record = $this->verifyUserVerificationCode(
+            $user,
+            'act_delete',
+            $validated['code'],
+            'Please request a verification code first.'
+        );
 
-        if (! $record) {
-            return $this->errorResponse('Please request a verification code first.', null, 422);
-        }
-
-        if (now()->gt($record->expires_at)) {
-            DB::table('user_verification_codes')->where('id', $record->id)->delete();
-
-            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
-        }
-
-        if (! Hash::check($validated['code'], $record->code_hash)) {
-            return $this->errorResponse('That verification code is not correct. Please check and try again.', [
-                'code' => ['That verification code is not correct. Please check and try again.'],
-            ], 422);
+        if ($record instanceof JsonResponse) {
+            return $record;
         }
 
         DB::table('user_verification_codes')
@@ -689,5 +669,86 @@ class UserController extends Controller
             'deletion_scheduled_at' => $scheduledAt->toIso8601String(),
             'grace_period_days' => 30,
         ], 'Your account is scheduled for permanent deletion in 30 days. Sign back in before then to cancel.');
+    }
+
+    /**
+     * Validate a verification code record with DB-backed lockout tracking.
+     */
+    protected function verifyUserVerificationCode(User $user, string $channel, string $code, string $missingMessage): object
+    {
+        $record = DB::table('user_verification_codes')
+            ->where('user_id', $user->id)
+            ->where('channel', $channel)
+            ->latest('id')
+            ->first();
+
+        if (! $record) {
+            return $this->errorResponse($missingMessage, null, 422);
+        }
+
+        if ((! empty($record->locked_until) && now()->lt($record->locked_until)) || (int) ($record->attempts ?? 0) >= 5) {
+            $msg = "You've tried too many times. Please request a new verification code.";
+
+            return $this->errorResponse($msg, [
+                'code' => [$msg],
+            ], 429);
+        }
+
+        if (now()->gt($record->expires_at)) {
+            DB::table('user_verification_codes')->where('id', $record->id)->delete();
+
+            return $this->errorResponse('Verification code has expired. Please request a new code.', null, 422);
+        }
+
+        if (! Hash::check($code, $record->code_hash)) {
+            return $this->handleInvalidVerificationCode((int) $record->id);
+        }
+
+        return $record;
+    }
+
+    /**
+     * Record a failed verification attempt in the database and lock after 5 attempts.
+     */
+    protected function handleInvalidVerificationCode(int $recordId): JsonResponse
+    {
+        $attempts = DB::transaction(function () use ($recordId): int {
+            DB::table('user_verification_codes')
+                ->where('id', $recordId)
+                ->increment('attempts', 1, ['updated_at' => now()]);
+
+            $row = DB::table('user_verification_codes')
+                ->where('id', $recordId)
+                ->first();
+
+            $count = (int) ($row->attempts ?? 0);
+            if ($count >= 5) {
+                DB::table('user_verification_codes')
+                    ->where('id', $recordId)
+                    ->update([
+                        'locked_until' => now()->addMinutes(10),
+                        'updated_at' => now(),
+                    ]);
+            }
+
+            return $count;
+        });
+
+        if ($attempts >= 5) {
+            $msg = "You've tried too many times. Please request a new verification code.";
+
+            return $this->errorResponse($msg, [
+                'code' => [$msg],
+            ], 429);
+        }
+
+        $remaining = 5 - $attempts;
+        $msg = $remaining === 1
+            ? 'That verification code is not correct. You have 1 try left.'
+            : 'That verification code is not correct. Please check and try again.';
+
+        return $this->errorResponse($msg, [
+            'code' => [$msg],
+        ], 422);
     }
 }

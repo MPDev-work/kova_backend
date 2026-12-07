@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Models\BakongTransaction;
 use App\Models\CheckoutSession;
 use App\Models\OrderStatusHistory;
+use App\Models\User;
 use App\Services\Bakong\BakongTransactionService;
 use App\Services\Bakong\BakongVerificationService;
 use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class BakongPaymentController extends Controller
 {
@@ -19,16 +21,18 @@ class BakongPaymentController extends Controller
         protected BakongTransactionService $transactionService
     ) {}
 
-    public function checkStatus(string $billNumberOrMd5): JsonResponse
+    public function checkStatus(string $billNumberOrMd5, Request $request): JsonResponse
     {
+        $viewer = $request->user('sanctum');
+
         $transaction = BakongTransaction::where('bill_number', $billNumberOrMd5)
             ->orWhere('qr_md5', $billNumberOrMd5)
-            ->with(['store.bakongAccount', 'childOrder', 'parentOrder'])
+            ->with(['store.bakongAccount', 'childOrder', 'parentOrder', 'checkoutSession'])
             ->firstOrFail();
 
         if ($transaction->payment_status === 'successful') {
             return $this->successResponse(
-                $this->buildSuccessPayload($transaction),
+                $this->buildSuccessPayload($transaction, null, $viewer),
                 'Payment already verified and paid.'
             );
         }
@@ -55,10 +59,10 @@ class BakongPaymentController extends Controller
 
         if ($verification && ! empty($verification['verified'])) {
             $this->transactionService->markAsSuccessful($transaction, $verification);
-            $transaction->refresh()->load(['store.bakongAccount', 'childOrder', 'parentOrder']);
+            $transaction->refresh()->load(['store.bakongAccount', 'childOrder', 'parentOrder', 'checkoutSession']);
 
             return $this->successResponse(
-                $this->buildSuccessPayload($transaction, $verification),
+                $this->buildSuccessPayload($transaction, $verification, $viewer),
                 'Payment verified successfully.'
             );
         }
@@ -69,12 +73,16 @@ class BakongPaymentController extends Controller
             if (! $transaction->child_order_id && $transaction->checkout_session_id) {
                 $session = CheckoutSession::find($transaction->checkout_session_id);
                 if ($session && $session->status === 'pending') {
-                    app(OrderService::class)->materializeCheckoutSession(
-                        $session,
-                        'Payment timed out. Order saved as awaiting payment.'
-                    );
-                    $session->update(['status' => 'timed_out']);
-                    $transaction->refresh()->load(['childOrder', 'parentOrder']);
+                    try {
+                        app(OrderService::class)->materializeCheckoutSession(
+                            $session,
+                            'Payment timed out. Order saved as awaiting payment.'
+                        );
+                        $session->update(['status' => 'timed_out']);
+                        $transaction->refresh()->load(['childOrder', 'parentOrder']);
+                    } catch (ValidationException) {
+                        $session->update(['status' => 'timed_out']);
+                    }
                 }
             }
 
@@ -120,8 +128,11 @@ class BakongPaymentController extends Controller
         ], 'Waiting for payment confirmation...');
     }
 
-    protected function buildSuccessPayload(BakongTransaction $transaction, ?array $verification = null): array
-    {
+    protected function buildSuccessPayload(
+        BakongTransaction $transaction,
+        ?array $verification = null,
+        ?User $viewer = null
+    ): array {
         $raw = is_array($transaction->raw_response) ? $transaction->raw_response : [];
         $rawData = isset($raw['data']) && is_array($raw['data']) ? $raw['data'] : $raw;
 
@@ -139,6 +150,8 @@ class BakongPaymentController extends Controller
         $payerName = $transaction->parentOrder?->customer_name
             ?: $transaction->childOrder?->customer_name;
 
+        $canViewFullPii = $this->canViewFullPayerDetails($viewer, $transaction);
+
         return [
             'payment_status' => 'successful',
             'amount' => (float) $transaction->amount,
@@ -147,14 +160,85 @@ class BakongPaymentController extends Controller
             'hash' => $hash,
             'bill_number' => $transaction->bill_number,
             'transaction_reference' => $transaction->transaction_reference,
-            'from_account_id' => $fromAccountId,
+            'from_account_id' => $canViewFullPii ? $fromAccountId : $this->maskAccountId($fromAccountId),
             'to_account_id' => $toAccountId,
             'merchant_name' => $merchantName,
-            'payer_name' => $payerName,
+            'payer_name' => $canViewFullPii ? $payerName : $this->maskPayerName($payerName),
             'order_number' => $transaction->childOrder?->order_number,
             'parent_order_number' => $transaction->parentOrder?->order_number,
             'parent_order_status' => $transaction->parentOrder?->payment_status,
         ];
+    }
+
+    protected function canViewFullPayerDetails(?User $viewer, BakongTransaction $transaction): bool
+    {
+        if (! $viewer) {
+            return false;
+        }
+
+        if ($viewer->isAdmin()) {
+            return true;
+        }
+
+        $orderOwnerId = $transaction->parentOrder?->user_id
+            ?? $transaction->childOrder?->user_id
+            ?? $transaction->checkoutSession?->user_id;
+
+        if ($orderOwnerId !== null && (int) $orderOwnerId === (int) $viewer->id) {
+            return true;
+        }
+
+        $storeOwnerId = $transaction->store?->user_id;
+
+        if ($storeOwnerId !== null && (int) $storeOwnerId === (int) $viewer->id) {
+            return true;
+        }
+
+        return false;
+    }
+
+    protected function maskAccountId(?string $accountId): ?string
+    {
+        if ($accountId === null) {
+            return null;
+        }
+
+        $trimmed = trim($accountId);
+        if ($trimmed === '') {
+            return $accountId;
+        }
+
+        if (str_contains($trimmed, '@')) {
+            [$local, $domain] = explode('@', $trimmed, 2);
+            $prefixLen = mb_strlen($local) <= 2 ? 1 : 2;
+            $maskedLocal = ($local !== '' ? mb_substr($local, 0, $prefixLen) : '').'***';
+
+            return $maskedLocal.'@'.$domain;
+        }
+
+        $prefixLen = mb_strlen($trimmed) <= 2 ? 1 : 2;
+
+        return mb_substr($trimmed, 0, $prefixLen).'***';
+    }
+
+    protected function maskPayerName(?string $name): ?string
+    {
+        if ($name === null) {
+            return null;
+        }
+
+        $trimmed = trim($name);
+        if ($trimmed === '') {
+            return $name;
+        }
+
+        $parts = preg_split('/\s+/u', $trimmed) ?: [];
+        $masked = array_map(
+            fn (string $part): string => mb_substr($part, 0, 1).'***',
+            array_filter($parts, fn (string $part): bool => $part !== '')
+        );
+
+        return implode(' ', $masked);
     }
 
     public function webhook(Request $request): JsonResponse

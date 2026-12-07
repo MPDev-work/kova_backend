@@ -20,6 +20,8 @@ use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -243,12 +245,14 @@ class AuthController extends Controller
 
         if (now()->gt($challenge->expires_at)) {
             DB::table('login_challenges')->where('id', $challenge->id)->delete();
+            Cache::forget("login_otp_resend_cooldown:{$challenge->challenge_token}");
 
             return $this->errorResponse('This verification code has expired. Please request a new one.', null, 422);
         }
 
         if ((int) $challenge->attempts >= 5) {
             DB::table('login_challenges')->where('id', $challenge->id)->delete();
+            Cache::forget("login_otp_resend_cooldown:{$challenge->challenge_token}");
 
             return $this->errorResponse("You've tried too many times. Please sign in again to get a new code.", null, 429);
         }
@@ -257,6 +261,7 @@ class AuthController extends Controller
             $nextAttempts = (int) $challenge->attempts + 1;
             if ($nextAttempts >= 5) {
                 DB::table('login_challenges')->where('id', $challenge->id)->delete();
+                Cache::forget("login_otp_resend_cooldown:{$challenge->challenge_token}");
 
                 return $this->errorResponse("You've tried too many times. Please sign in again to get a new code.", [
                     'code' => ["You've tried too many times. Please sign in again to get a new code."],
@@ -302,6 +307,7 @@ class AuthController extends Controller
         }
 
         DB::table('login_challenges')->where('id', $challenge->id)->delete();
+        Cache::forget("login_otp_resend_cooldown:{$challenge->challenge_token}");
 
         return $this->completeLogin(
             $user,
@@ -370,9 +376,22 @@ class AuthController extends Controller
             return $this->errorResponse('Your sign-in session expired. Please enter your credentials again.', null, 422);
         }
 
+        if ((int) $challenge->attempts >= 5) {
+            DB::table('login_challenges')->where('id', $challenge->id)->delete();
+            Cache::forget("login_otp_resend_cooldown:{$challenge->challenge_token}");
+
+            return $this->errorResponse("You've tried too many times. Please sign in again to get a new code.", null, 429);
+        }
+
+        $cooldownKey = "login_otp_resend_cooldown:{$challenge->challenge_token}";
+        if (Cache::has($cooldownKey)) {
+            return $this->errorResponse('Please wait 60 seconds before requesting another verification code.', null, 429);
+        }
+
         $user = User::find($challenge->user_id);
         if (! $user || ! in_array($user->status, ['active', 'deactivated', 'pending_deletion'], true)) {
             DB::table('login_challenges')->where('id', $challenge->id)->delete();
+            Cache::forget($cooldownKey);
 
             return $this->errorResponse('This account is no longer active.', null, 403);
         }
@@ -401,13 +420,15 @@ class AuthController extends Controller
             );
         }
 
+        Cache::put($cooldownKey, true, now()->addSeconds(60));
+
         DB::table('login_challenges')
             ->where('id', $challenge->id)
             ->update([
                 'channel' => $channel,
                 'target' => $target,
                 'code_hash' => Hash::make($code),
-                'attempts' => 0,
+                'attempts' => (int) $challenge->attempts,
                 'expires_at' => now()->addMinutes(10),
                 'updated_at' => now(),
             ]);
@@ -543,23 +564,22 @@ class AuthController extends Controller
 
         try {
             $result = $this->googleAuthService->authenticateFromCallback();
-            $authedUser = $result['user']->load(['roles', 'store']);
-            $roleSlugs = $authedUser->roles->pluck('slug');
 
-            $targetPath = '/';
-            if ($roleSlugs->contains('admin') || $roleSlugs->contains('root_admin')) {
-                $targetPath = '/admin';
-            } elseif ($roleSlugs->contains('store_owner') || ($authedUser->store && $authedUser->store->isApproved())) {
-                $targetPath = '/seller';
-            }
-
-            return redirect()->away(
-                $frontendUrl.$targetPath.'?auth_token='.urlencode($result['token']).'&auth_provider=google'
-            );
-        } catch (\Throwable $e) {
+            return $this->buildOAuthCallbackRedirect($result['user'], $result['token'], 'google', $frontendUrl);
+        } catch (RuntimeException $e) {
             return redirect()->away(
                 $frontendUrl.'/login?google_error='.urlencode($e->getMessage() ?: 'Google authentication failed.')
-            );
+            )
+                ->header('Referrer-Policy', 'no-referrer')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+        } catch (\Throwable $e) {
+            Log::warning('Google OAuth callback failed: '.$e->getMessage());
+
+            return redirect()->away(
+                $frontendUrl.'/login?google_error='.urlencode('Google authentication failed.')
+            )
+                ->header('Referrer-Policy', 'no-referrer')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
         }
     }
 
@@ -576,7 +596,9 @@ class AuthController extends Controller
                 $validated['device_name'] ?? 'google-auth'
             );
         } catch (RuntimeException $e) {
-            return $this->errorResponse($e->getMessage(), null, 422);
+            $status = in_array($e->getCode(), [401, 403, 422, 503], true) ? $e->getCode() : 422;
+
+            return $this->errorResponse($e->getMessage(), null, $status);
         } catch (\Throwable $e) {
             return $this->errorResponse('Invalid or expired Google authentication token.', null, 401);
         }
@@ -620,29 +642,99 @@ class AuthController extends Controller
 
             return redirect()->away(
                 $frontendUrl.'/login?facebook_error='.urlencode($message)
-            );
+            )
+                ->header('Referrer-Policy', 'no-referrer')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
         }
 
         try {
             $result = $this->facebookAuthService->authenticateFromCallback();
-            $authedUser = $result['user']->load(['roles', 'store']);
-            $roleSlugs = $authedUser->roles->pluck('slug');
 
-            $targetPath = '/';
-            if ($roleSlugs->contains('admin') || $roleSlugs->contains('root_admin')) {
-                $targetPath = '/admin';
-            } elseif ($roleSlugs->contains('store_owner') || ($authedUser->store && $authedUser->store->isApproved())) {
-                $targetPath = '/seller';
-            }
-
-            return redirect()->away(
-                $frontendUrl.$targetPath.'?auth_token='.urlencode($result['token']).'&auth_provider=facebook'
-            );
-        } catch (\Throwable $e) {
+            return $this->buildOAuthCallbackRedirect($result['user'], $result['token'], 'facebook', $frontendUrl);
+        } catch (RuntimeException $e) {
             return redirect()->away(
                 $frontendUrl.'/login?facebook_error='.urlencode($e->getMessage() ?: 'Facebook authentication failed.')
-            );
+            )
+                ->header('Referrer-Policy', 'no-referrer')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+        } catch (\Throwable $e) {
+            Log::warning('Facebook OAuth callback failed: '.$e->getMessage());
+
+            return redirect()->away(
+                $frontendUrl.'/login?facebook_error='.urlencode('Facebook authentication failed.')
+            )
+                ->header('Referrer-Policy', 'no-referrer')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
         }
+    }
+
+    public function exchangeOAuthCode(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'code' => ['required', 'string', 'max:128'],
+            'device_name' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $payload = Cache::pull("oauth_exchange:{$validated['code']}");
+
+        if (! is_array($payload) || empty($payload['user_id'])) {
+            return $this->errorResponse('Invalid or expired OAuth exchange code.', null, 422);
+        }
+
+        $user = User::with(['roles', 'store'])->find($payload['user_id']);
+        if (! $user || $user->status !== 'active') {
+            if ($user && ! empty($payload['token'])) {
+                $user->tokens()->delete();
+            }
+
+            return $this->errorResponse('This account is no longer active.', null, 403);
+        }
+
+        $provider = (string) ($payload['provider'] ?? 'oauth');
+        $token = ! empty($payload['token']) && empty($validated['device_name'])
+            ? (string) $payload['token']
+            : $user->createToken($validated['device_name'] ?? "{$provider}-oauth")->plainTextToken;
+
+        return $this->successResponse([
+            'user' => $this->formatUser($user),
+            'token' => $token,
+            'provider' => $provider,
+        ], 'OAuth authentication successful.');
+    }
+
+    protected function buildOAuthCallbackRedirect(User $user, string $token, string $provider, string $frontendUrl): RedirectResponse
+    {
+        $authedUser = $user->load(['roles', 'store']);
+        $roleSlugs = $authedUser->roles->pluck('slug');
+
+        $targetPath = '/';
+        if ($roleSlugs->contains('admin') || $roleSlugs->contains('root_admin')) {
+            $targetPath = '/admin';
+        } elseif ($roleSlugs->contains('store_owner') || ($authedUser->store && $authedUser->store->isApproved())) {
+            $targetPath = '/seller';
+        }
+
+        $useExchangeCode = filter_var(
+            config('auth.oauth_use_exchange_code', env('OAUTH_USE_EXCHANGE_CODE', false)),
+            FILTER_VALIDATE_BOOLEAN
+        );
+
+        if ($useExchangeCode) {
+            $oauthCode = Str::random(64);
+            Cache::put("oauth_exchange:{$oauthCode}", [
+                'user_id' => $authedUser->id,
+                'provider' => $provider,
+                'token' => $token,
+            ], now()->addSeconds(60));
+
+            $redirectUrl = $frontendUrl.$targetPath.'?oauth_code='.urlencode($oauthCode).'&auth_provider='.urlencode($provider);
+        } else {
+            $redirectUrl = $frontendUrl.$targetPath.'?auth_token='.urlencode($token).'&auth_provider='.urlencode($provider);
+        }
+
+        return redirect()->away($redirectUrl)
+            ->header('Referrer-Policy', 'no-referrer')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     public function facebookAuth(Request $request): JsonResponse
@@ -691,7 +783,7 @@ class AuthController extends Controller
                 ->first();
 
             if ($existingToken && ! empty($existingToken->created_at)) {
-                $retryAt = \Illuminate\Support\Carbon::parse($existingToken->created_at)->addSeconds($throttleSeconds);
+                $retryAt = Carbon::parse($existingToken->created_at)->addSeconds($throttleSeconds);
                 if (now()->lt($retryAt)) {
                     $waitSeconds = max(1, (int) ceil(now()->diffInSeconds($retryAt, false)));
                     $waitMessage = "Please wait {$waitSeconds} seconds before requesting another reset link.";

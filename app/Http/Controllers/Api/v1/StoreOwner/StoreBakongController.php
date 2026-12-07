@@ -170,7 +170,8 @@ class StoreBakongController extends Controller
             'failed_count' => BakongTransaction::where('store_id', $store->id)->whereIn('payment_status', ['failed', 'expired'])->count(),
         ];
 
-        $transactions = $query->latest()->paginate($request->input('per_page', 15));
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
+        $transactions = $query->latest()->paginate($perPage);
         $transactions->getCollection()->transform(function (BakongTransaction $tx) {
             if ($tx->childOrder) {
                 $syncedNumber = $tx->parentOrder?->order_number

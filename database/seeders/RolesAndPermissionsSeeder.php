@@ -7,6 +7,7 @@ use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
 class RolesAndPermissionsSeeder extends Seeder
 {
@@ -62,11 +63,19 @@ class RolesAndPermissionsSeeder extends Seeder
             }
         }
 
+        $adminPassword = env('ADMIN_INITIAL_PASSWORD', app()->environment('production') ? null : 'Password@123');
+        if (empty($adminPassword)) {
+            if (app()->environment('production')) {
+                throw new RuntimeException('ADMIN_INITIAL_PASSWORD must be configured when seeding in production.');
+            }
+            $adminPassword = 'Password@123';
+        }
+
         $admin = User::firstOrCreate(
             ['email' => 'admin@kovaglobal.com'],
             [
                 'name' => 'Root Administrator',
-                'password' => Hash::make('Password@123'),
+                'password' => Hash::make((string) $adminPassword),
                 'email_verified_at' => now(),
                 'status' => 'active',
             ]

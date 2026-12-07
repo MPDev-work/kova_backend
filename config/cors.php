@@ -1,16 +1,25 @@
 <?php
 
-$frontendUrl = rtrim((string) env('FRONTEND_URL', 'http://localhost:5173'), '/');
+$isProduction = env('APP_ENV', 'production') === 'production';
+
+$frontendUrl = rtrim((string) env('FRONTEND_URL', $isProduction ? '' : 'http://localhost:5173'), '/');
+$introUrl = rtrim((string) env('INTRO_URL', $isProduction ? '' : 'http://localhost:5174'), '/');
+
 $extraOrigins = [
     $frontendUrl,
-    rtrim((string) env('INTRO_URL', 'http://localhost:5174'), '/'),
+    $introUrl,
     'https://kovashops.store',
     'https://www.kovashops.store',
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
-    'http://localhost:5174',
-    'http://127.0.0.1:5174',
 ];
+
+if (! $isProduction) {
+    $extraOrigins = array_merge($extraOrigins, [
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+        'http://localhost:5174',
+        'http://127.0.0.1:5174',
+    ]);
+}
 
 if ($frontendUrl !== '') {
     if (preg_match('#^(https?://)www\.(.+)$#i', $frontendUrl, $m)) {
