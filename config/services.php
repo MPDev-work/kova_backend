@@ -66,6 +66,11 @@ return [
         'url' => env('FRONTEND_URL', 'http://localhost:5173'),
     ],
 
+    'telegram' => [
+        'bot_username' => $trimEnv('TELEGRAM_BOT_USERNAME'),
+        'use_queue' => filter_var(env('TELEGRAM_USE_QUEUE', false), FILTER_VALIDATE_BOOLEAN),
+    ],
+
     'sms' => [
         'driver' => env('SMS_DRIVER', ''),
         'plasgate' => [

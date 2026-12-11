@@ -2,18 +2,24 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SendTelegramMessageJob;
+use App\Models\BakongAccount;
+use App\Models\BakongTransaction;
 use App\Models\Category;
 use App\Models\Order;
 use App\Models\PlatformSetting;
 use App\Models\Product;
 use App\Models\Role;
 use App\Models\Store;
+use App\Models\StorePaymentConfiguration;
 use App\Models\TelegramConnection;
 use App\Models\User;
+use App\Services\Bakong\BakongTransactionService;
 use App\Services\Notification\TelegramNotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -311,5 +317,108 @@ class TelegramBotTest extends TestCase
         ])->assertStatus(201);
 
         Http::assertNotSent(fn ($req) => ($req['chat_id'] ?? '') === '1830208926' && str_contains($req['text'] ?? '', 'New Store Request Received'));
+    }
+
+    public function test_bakong_khqr_order_sends_new_order_and_paid_confirmation_without_queueing_by_default(): void
+    {
+        Http::fake(['https://api.telegram.org/*' => Http::response(['ok' => true], 200)]);
+        Queue::fake();
+        config(['queue.default' => 'database', 'services.telegram.use_queue' => false]);
+
+        $seller = User::factory()->create(['name' => 'Khqr Seller']);
+        $seller->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
+        $store = Store::create([
+            'user_id' => $seller->id,
+            'name' => 'KHQR Shop',
+            'slug' => 'khqr-shop',
+            'status' => 'approved',
+        ]);
+
+        $bakongAccount = BakongAccount::create([
+            'store_id' => $store->id,
+            'bakong_account_id' => 'khqrshop@aclb',
+            'registered_email' => 'khqr@merchant.test',
+            'merchant_name' => 'KHQR Shop',
+            'merchant_city' => 'Phnom Penh',
+            'encrypted_token' => '',
+            'connection_status' => 'connected',
+            'token_expires_at' => now()->addDays(20),
+        ]);
+        $bakongAccount->setToken('valid-store-token-123456');
+        $bakongAccount->save();
+
+        StorePaymentConfiguration::create([
+            'store_id' => $store->id,
+            'payment_method' => 'bakong',
+            'is_enabled' => true,
+            'is_connected' => true,
+            'connected_at' => now(),
+        ]);
+
+        TelegramConnection::create([
+            'user_id' => $seller->id,
+            'chat_id' => '444555',
+            'role_scope' => 'seller',
+            'is_active' => true,
+            'connected_at' => now(),
+        ]);
+
+        $category = Category::create(['name' => 'Tech', 'slug' => 'tech-tg', 'is_active' => true]);
+        $product = Product::create([
+            'store_id' => $store->id,
+            'category_id' => $category->id,
+            'name' => 'USB-C Hub',
+            'slug' => 'usbc-hub',
+            'sku' => 'HUB-1',
+            'regular_price' => 35.00,
+            'stock_quantity' => 5,
+            'status' => 'published',
+        ]);
+
+        $buyer = User::factory()->create(['name' => 'Chenda Buyer']);
+        $buyer->roles()->attach(Role::where('slug', 'customer')->first()->id);
+        Sanctum::actingAs($buyer);
+
+        $checkoutRes = $this->postJson('/api/v1/checkout', [
+            'payment_method' => 'bakong_khqr',
+            'shipping_address' => [
+                'full_name' => 'Chenda Buyer',
+                'phone' => '012777666',
+                'address_line_1' => 'Street 63',
+                'province' => 'Phnom Penh',
+            ],
+            'buy_now_item' => [
+                'product_id' => $product->id,
+                'quantity' => 1,
+            ],
+        ])->assertStatus(201);
+
+        $sessionToken = $checkoutRes->json('data.checkout_session_token');
+        $this->assertNotEmpty($sessionToken);
+        Http::assertNothingSent();
+
+        $tx = BakongTransaction::where('store_id', $store->id)->firstOrFail();
+        $this->assertTrue(app(BakongTransactionService::class)->markAsSuccessful($tx, [
+            'verified' => true,
+            'hash' => 'TEST-HASH-1',
+            'raw' => ['responseCode' => 0],
+        ]));
+
+        Queue::assertNothingPushed();
+        Queue::assertNotPushed(SendTelegramMessageJob::class);
+
+        Http::assertSentCount(1);
+        Http::assertSent(fn ($req) => ($req['chat_id'] ?? '') === '444555'
+            && str_contains($req['text'] ?? '', 'Payment Confirmed for KHQR Shop')
+            && str_contains($req['text'] ?? '', 'Bakong KHQR')
+            && str_contains($req['text'] ?? '', 'Paid'));
+
+        $childOrder = Order::where('store_id', $store->id)->firstOrFail();
+
+        // Inactive connection with same chat_id must not block explicit store_settings fallback
+        TelegramConnection::where('user_id', $seller->id)->update(['is_active' => false]);
+        $store->settings()->create(['key' => 'telegram_chat_id', 'value' => '444555']);
+
+        $this->assertTrue(app(TelegramNotificationService::class)->notifyStoreNewOrder($childOrder->fresh()));
     }
 }

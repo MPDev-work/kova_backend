@@ -178,7 +178,7 @@ class TelegramNotificationService
         ?array $replyMarkup = null,
         ?string $botToken = null
     ): bool {
-        if (config('queue.default') !== 'sync' && ! app()->runningUnitTests()) {
+        if (config('services.telegram.use_queue', false) && config('queue.default') !== 'sync' && ! app()->runningUnitTests()) {
             if (empty($chatId) || empty($this->getBotToken($botToken))) {
                 return false;
             }
@@ -315,22 +315,75 @@ class TelegramNotificationService
 
     public function notifyStoreNewOrder(Order $childOrder): bool
     {
-        if (! $this->isConfigured() || ! $this->isNotificationsEnabled()) {
+        return $this->sendStoreOrderAlert(
+            $childOrder,
+            '📦',
+            'New Order Received for %s!',
+            'Open your Kova Seller Center to process this order.'
+        );
+    }
+
+    public function notifyOrderPaid(Order $childOrder): bool
+    {
+        return $this->sendStoreOrderAlert(
+            $childOrder,
+            '✅',
+            'Payment Confirmed for %s!',
+            'Payment has been verified. Open your Kova Seller Center to fulfill this order.'
+        );
+    }
+
+    protected function sendStoreOrderAlert(
+        Order $childOrder,
+        string $headerEmoji,
+        string $headerTitleTemplate,
+        string $footerLine
+    ): bool {
+        if (! $this->isConfigured()) {
+            Log::info('Telegram store order notification skipped', [
+                'reason' => 'bot_token_missing',
+                'order_id' => $childOrder->id,
+                'store_id' => $childOrder->store_id,
+            ]);
+
+            return false;
+        }
+
+        if (! $this->isNotificationsEnabled()) {
+            Log::info('Telegram store order notification skipped', [
+                'reason' => 'notifications_disabled',
+                'order_id' => $childOrder->id,
+                'store_id' => $childOrder->store_id,
+            ]);
+
             return false;
         }
 
         $childOrder->loadMissing(['store.owner', 'parent', 'items']);
         $store = $childOrder->store;
         if (! $store) {
+            Log::info('Telegram store order notification skipped', [
+                'reason' => 'store_not_found',
+                'order_id' => $childOrder->id,
+                'store_id' => $childOrder->store_id,
+            ]);
+
             return false;
         }
 
         $chatIds = $this->resolveStoreChatIds($store->id, (int) $store->user_id);
         if (empty($chatIds)) {
+            Log::info('Telegram store order notification skipped', [
+                'reason' => 'no_store_chat_id_linked',
+                'order_id' => $childOrder->id,
+                'store_id' => $store->id,
+            ]);
+
             return false;
         }
 
         $storeName = htmlspecialchars((string) $store->name, ENT_QUOTES, 'UTF-8');
+        $headerTitle = sprintf($headerTitleTemplate, $storeName);
         $orderNumber = htmlspecialchars((string) ($childOrder->order_number ?: $childOrder->parent?->order_number), ENT_QUOTES, 'UTF-8');
         $searchOrderNumber = $childOrder->parent?->order_number ?: $childOrder->order_number;
         $customerName = htmlspecialchars((string) ($childOrder->customer_name ?: 'Customer'), ENT_QUOTES, 'UTF-8');
@@ -342,14 +395,14 @@ class TelegramNotificationService
         $itemCount = $childOrder->items->sum('quantity') ?: $childOrder->items->count();
         $itemsLine = $itemCount > 0 ? "<b>Items:</b> {$itemCount}\n" : '';
 
-        $message = "📦 <b>New Order Received for {$storeName}!</b>\n\n".
+        $message = "{$headerEmoji} <b>{$headerTitle}</b>\n\n".
             "<b>Order Number:</b> #{$orderNumber}\n".
             "<b>Amount:</b> {$amount} {$currency}\n".
             $itemsLine.
             "<b>Customer:</b> {$customerName} ({$customerPhone})\n".
             "<b>Payment Method:</b> {$paymentMethod}\n".
             "<b>Payment Status:</b> {$paymentStatus}\n\n".
-            'Open your Kova Seller Center to process this order.';
+            $footerLine;
 
         $replyMarkup = $this->buildUrlButton(
             'Open Order in Seller Center',
@@ -364,11 +417,6 @@ class TelegramNotificationService
         }
 
         return $dispatched;
-    }
-
-    public function notifyOrderPaid(Order $childOrder): bool
-    {
-        return $this->notifyStoreNewOrder($childOrder);
     }
 
     public function syncWebhook(?string $webhookUrl = null): array
@@ -506,7 +554,7 @@ class TelegramNotificationService
             ->where('key', 'telegram_chat_id')
             ->value('value'));
 
-        if ($legacyStoreChatId !== '' && ! TelegramConnection::where('chat_id', $legacyStoreChatId)->exists()) {
+        if ($legacyStoreChatId !== '' && ! TelegramConnection::where('chat_id', $legacyStoreChatId)->where('is_active', true)->exists()) {
             $chatIds[] = $legacyStoreChatId;
         }
 
