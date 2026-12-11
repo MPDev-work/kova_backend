@@ -12,6 +12,7 @@ class ProductController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Product::published()
+            ->inStock()
             ->whereHas('store', fn ($q) => $q->where('status', 'approved'))
             ->with([
                 'primaryImage',
@@ -157,6 +158,7 @@ class ProductController extends Controller
             ->findOrFail($id);
 
         $relatedQuery = Product::published()
+            ->inStock()
             ->whereHas('store', fn ($q) => $q->where('status', 'approved'))
             ->where('id', '!=', $product->id);
 

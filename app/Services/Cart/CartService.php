@@ -163,7 +163,7 @@ class CartService
     public function getCartSummary(Cart $cart): array
     {
         $items = CartItem::where('cart_id', $cart->id)
-            ->with(['product.primaryImage', 'variant', 'store'])
+            ->with(['product.primaryImage', 'product.category', 'variant', 'store'])
             ->get();
 
         $storesGrouped = [];
@@ -197,18 +197,24 @@ class CartService
                 $storesGrouped[$storeId]['all_free_shipping'] = false;
             }
 
+            $stockAvailable = $item->variant ? (int) $item->variant->stock_quantity : (int) $item->product->stock_quantity;
+            $isOutOfStock = $stockAvailable <= 0 || $item->product->status !== 'published' || ! $item->store->isApproved();
+
             $storesGrouped[$storeId]['items'][] = [
                 'id' => $item->id,
                 'product_id' => $item->product_id,
                 'product_name' => $item->product->name,
                 'product_slug' => $item->product->slug,
                 'product_image' => $item->product->primaryImage?->image_url,
+                'category_slug' => $item->product->category?->slug,
+                'category_name' => $item->product->category?->name,
                 'variant_id' => $item->product_variant_id,
                 'variant_name' => $item->variant?->name,
                 'unit_price' => $unitPrice,
                 'quantity' => $item->quantity,
                 'subtotal' => $lineSubtotal,
-                'stock_available' => $item->variant ? $item->variant->stock_quantity : $item->product->stock_quantity,
+                'stock_available' => $stockAvailable,
+                'is_out_of_stock' => $isOutOfStock,
                 'free_shipping' => $itemFreeShipping,
             ];
 
@@ -244,14 +250,18 @@ class CartService
                 }
 
                 $maxStock = $guestItem->variant ? $guestItem->variant->stock_quantity : $guestItem->product->stock_quantity;
+                $key = $guestItem->product_id.':'.($guestItem->product_variant_id ?? 'none');
+                $existing = $existingByKey->get($key);
+
                 if ($maxStock <= 0) {
-                    $guestItem->delete();
+                    if (! $existing) {
+                        $guestItem->cart_id = $userCart->id;
+                        $guestItem->save();
+                        $existingByKey->put($key, $guestItem);
+                    }
 
                     continue;
                 }
-
-                $key = $guestItem->product_id.':'.($guestItem->product_variant_id ?? 'none');
-                $existing = $existingByKey->get($key);
 
                 if ($existing) {
                     $existing->quantity = min($existing->quantity + $guestItem->quantity, $maxStock);

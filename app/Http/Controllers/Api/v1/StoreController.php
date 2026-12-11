@@ -83,6 +83,7 @@ class StoreController extends Controller
 
         $query = $store->products()
             ->where('status', 'published')
+            ->inStock()
             ->with([
                 'primaryImage',
                 'images',
