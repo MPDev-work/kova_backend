@@ -25,10 +25,11 @@ class StoreController extends Controller
             $query->where('is_verified', true);
         }
 
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
         $stores = $query->withCount(['products', 'followers'])
             ->orderBy('is_verified', 'desc')
             ->orderBy('name')
-            ->paginate($request->input('per_page', 15));
+            ->paginate($perPage);
 
         $authUser = $request->user('sanctum');
         $followedIds = [];
@@ -96,7 +97,8 @@ class StoreController extends Controller
             $query->where('category_id', $request->input('category_id'));
         }
 
-        $products = $query->paginate($request->input('per_page', 20));
+        $perPage = min(max((int) $request->input('per_page', 20), 1), 100);
+        $products = $query->paginate($perPage);
 
         return $this->successResponse([
             'store' => [

@@ -45,9 +45,42 @@ use App\Http\Controllers\Api\v1\TelegramWebhookController;
 use App\Http\Controllers\Api\v1\UserController;
 use App\Http\Controllers\Api\v1\WishlistController;
 use App\Http\Controllers\SitemapController;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
+
+    Route::get('health', function () {
+        $dbUp = false;
+        $cacheUp = false;
+
+        try {
+            DB::select('SELECT 1');
+            $dbUp = true;
+        } catch (\Throwable) {
+            $dbUp = false;
+        }
+
+        try {
+            Cache::store()->get('__health_probe');
+            $cacheUp = true;
+        } catch (\Throwable) {
+            $cacheUp = false;
+        }
+
+        $healthy = $dbUp && $cacheUp;
+
+        return response()->json([
+            'success' => $healthy,
+            'message' => $healthy ? 'OK' : 'Service degraded',
+            'data' => [
+                'status' => $healthy ? 'ok' : 'degraded',
+                'db' => $dbUp ? 'up' : 'down',
+                'cache' => $cacheUp ? 'up' : 'down',
+            ],
+        ], $healthy ? 200 : 503);
+    });
 
     Route::get('settings', [SettingsController::class, 'index']);
     Route::get('sitemap.xml', [SitemapController::class, 'index']);

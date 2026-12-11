@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\Cache;
 
 class Product extends Model
 {
@@ -114,6 +115,12 @@ class Product extends Model
 
     protected static ?\Illuminate\Database\Eloquent\Collection $cachedGlobalShippingMethods = null;
 
+    public static function clearGlobalShippingCache(): void
+    {
+        self::$cachedGlobalShippingMethods = null;
+        Cache::forget('global_active_shipping_methods');
+    }
+
     public function getHasFreeDeliveryAttribute(): bool
     {
         if ((bool) $this->free_shipping) {
@@ -123,9 +130,11 @@ class Product extends Model
         $effectivePrice = $this->effective_price;
 
         if (self::$cachedGlobalShippingMethods === null) {
-            self::$cachedGlobalShippingMethods = ShippingMethod::whereNull('store_id')
-                ->where('is_active', true)
-                ->get(['id', 'calculation_type', 'free_shipping_threshold', 'is_active']);
+            self::$cachedGlobalShippingMethods = Cache::remember('global_active_shipping_methods', 300, function () {
+                return ShippingMethod::whereNull('store_id')
+                    ->where('is_active', true)
+                    ->get(['id', 'calculation_type', 'free_shipping_threshold', 'is_active']);
+            });
         }
 
         foreach (self::$cachedGlobalShippingMethods as $method) {

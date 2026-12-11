@@ -16,7 +16,10 @@ class WishlistController extends Controller
         $wishlist = Wishlist::firstOrCreate(['user_id' => $user->id]);
 
         $items = WishlistItem::where('wishlist_id', $wishlist->id)
-            ->with(['product.primaryImage', 'product.store'])
+            ->with([
+                'product.primaryImage',
+                'product.store.shippingMethods' => fn ($q) => $q->where('is_active', true),
+            ])
             ->get();
 
         return $this->successResponse($items);

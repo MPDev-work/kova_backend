@@ -46,9 +46,10 @@ class AdminBakongController extends Controller
 
     public function accounts(Request $request): JsonResponse
     {
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
         $accounts = BakongAccount::with('store:id,name,slug,email')
             ->latest()
-            ->paginate($request->input('per_page', 15));
+            ->paginate($perPage);
 
         return $this->successResponse($accounts);
     }
@@ -70,7 +71,8 @@ class AdminBakongController extends Controller
             });
         }
 
-        $transactions = $query->latest()->paginate($request->input('per_page', 20));
+        $perPage = min(max((int) $request->input('per_page', 20), 1), 100);
+        $transactions = $query->latest()->paginate($perPage);
 
         return $this->successResponse($transactions);
     }

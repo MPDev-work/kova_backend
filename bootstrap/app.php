@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\ApiPerformanceMiddleware;
 use App\Http\Middleware\ApprovedStoreMiddleware;
 use App\Http\Middleware\EnsureActiveUserMiddleware;
 use App\Http\Middleware\RoleMiddleware;
@@ -26,6 +27,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(at: env('TRUSTED_PROXIES', '*'));
+        $middleware->api(append: [
+            ApiPerformanceMiddleware::class,
+        ]);
         $middleware->alias([
             'active.user' => EnsureActiveUserMiddleware::class,
             'role' => RoleMiddleware::class,

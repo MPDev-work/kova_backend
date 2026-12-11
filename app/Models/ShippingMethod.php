@@ -11,6 +11,12 @@ class ShippingMethod extends Model
 {
     use HasFactory;
 
+    protected static function booted(): void
+    {
+        static::saved(fn () => Product::clearGlobalShippingCache());
+        static::deleted(fn () => Product::clearGlobalShippingCache());
+    }
+
     protected $fillable = [
         'store_id',
         'name',

@@ -118,7 +118,8 @@ class ProductController extends Controller
             default => $query->orderBy('id', 'desc'),
         };
 
-        $products = $query->paginate($request->input('per_page', 20));
+        $perPage = min(max((int) $request->input('per_page', 20), 1), 100);
+        $products = $query->paginate($perPage);
 
         return $this->successResponse($products);
     }

@@ -172,7 +172,7 @@ class CustomerDashboardController extends Controller
         $tickets = $query->latest('updated_at')
             ->paginate($perPage);
 
-        $tickets->getCollection()->each(fn (SupportTicket $ticket) => $ticket->attachViewerState($user));
+        SupportTicket::attachViewerStateForCollection($tickets->getCollection(), $user);
 
         return $this->successResponse($tickets);
     }

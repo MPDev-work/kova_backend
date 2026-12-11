@@ -24,7 +24,8 @@ class AdminDisputeController extends Controller
             $query->where('status', $request->input('status'));
         }
 
-        $disputes = $query->latest()->paginate($request->input('per_page', 15));
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
+        $disputes = $query->latest()->paginate($perPage);
 
         return $this->successResponse($disputes);
     }

@@ -101,7 +101,26 @@ class SupportTicket extends Model
         return $this->customer_last_read_at === null || $latest->created_at->gt($this->customer_last_read_at);
     }
 
-    public function attachViewerState(User $viewer): self
+    public static function attachViewerStateForCollection(iterable $tickets, User $viewer): void
+    {
+        $needsAdminActive = false;
+        foreach ($tickets as $ticket) {
+            if (! $ticket->isStaffViewer($viewer) && $ticket->store_id === null) {
+                $needsAdminActive = true;
+                break;
+            }
+        }
+
+        $preloadedAdminActive = $needsAdminActive
+            ? (User::whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'root_admin']))->max('last_active_at') ?: '')
+            : null;
+
+        foreach ($tickets as $ticket) {
+            $ticket->attachViewerState($viewer, $preloadedAdminActive);
+        }
+    }
+
+    public function attachViewerState(User $viewer, ?string $preloadedAdminActive = null): self
     {
         $this->setAttribute('is_unread', $this->isUnreadFor($viewer));
         $this->setAttribute('is_blocked', $this->blocked_by_user_id !== null);
@@ -126,8 +145,10 @@ class SupportTicket extends Model
                 $peerLastActive = $owner->last_active_at?->toISOString();
             }
         } else {
-            $latestAdminActive = User::whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'root_admin']))
-                ->max('last_active_at');
+            $latestAdminActive = $preloadedAdminActive !== null
+                ? ($preloadedAdminActive !== '' ? $preloadedAdminActive : null)
+                : User::whereHas('roles', fn ($q) => $q->whereIn('slug', ['admin', 'root_admin']))
+                    ->max('last_active_at');
             if ($latestAdminActive) {
                 $parsed = Carbon::parse($latestAdminActive);
                 $peerOnline = $parsed->gt(now()->subMinutes(2));
@@ -208,10 +229,11 @@ class SupportTicket extends Model
         }
 
         $ticketOwner = $this->relationLoaded('user') ? $this->user : $this->user()->first();
+        $mediaByUrl = Media::whereIn('secure_url', $uniqueUrls)->get()->keyBy('secure_url');
         $targets = [];
 
         foreach ($uniqueUrls as $url) {
-            $media = $mediaService->resolveMedia($url);
+            $media = $mediaByUrl->get($url) ?? $mediaService->resolveMedia($url);
             if (! $media) {
                 continue;
             }

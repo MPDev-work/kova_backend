@@ -9,6 +9,7 @@ use App\Models\Store;
 use App\Services\Shipping\ShippingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class ShippingController extends Controller
 {
@@ -18,7 +19,9 @@ class ShippingController extends Controller
 
     public function provinces(): JsonResponse
     {
-        $provinces = Province::where('is_active', true)->orderBy('name')->get();
+        $provinces = Cache::remember('active_provinces_list', 3600, function () {
+            return Province::where('is_active', true)->orderBy('name')->get();
+        });
 
         return $this->successResponse($provinces);
     }

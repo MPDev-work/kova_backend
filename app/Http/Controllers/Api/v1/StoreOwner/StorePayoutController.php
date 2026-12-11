@@ -24,9 +24,10 @@ class StorePayoutController extends Controller
     public function index(Request $request): JsonResponse
     {
         $store = $request->user()->store;
+        $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
         $payouts = Payout::where('store_id', $store->id)
             ->latest()
-            ->paginate($request->input('per_page', 15));
+            ->paginate($perPage);
 
         return $this->successResponse($payouts);
     }

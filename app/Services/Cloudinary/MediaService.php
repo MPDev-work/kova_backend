@@ -91,14 +91,22 @@ class MediaService
             return [];
         }
 
-        if ($preset === 'banner' || $preset === 'full') {
+        if ($preset === 'full') {
             return [];
+        }
+
+        if ($preset === 'banner') {
+            return [
+                'transformation' => [
+                    ['width' => 2560, 'height' => 1440, 'crop' => 'limit', 'quality' => 'auto'],
+                ],
+            ];
         }
 
         if ($preset === 'avatar' || $preset === 'logo') {
             return [
                 'transformation' => [
-                    ['width' => 256, 'height' => 256, 'crop' => 'limit'],
+                    ['width' => 256, 'height' => 256, 'crop' => 'limit', 'quality' => 'auto'],
                 ],
             ];
         }
@@ -116,7 +124,7 @@ class MediaService
 
         return [
             'transformation' => [
-                ['width' => $maxW, 'height' => $maxH, 'crop' => 'limit'],
+                ['width' => $maxW, 'height' => $maxH, 'crop' => 'limit', 'quality' => 'auto'],
             ],
         ];
     }

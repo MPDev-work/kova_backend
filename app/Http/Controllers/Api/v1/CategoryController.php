@@ -6,16 +6,19 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 
 class CategoryController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $categories = Category::active()
-            ->roots()
-            ->with(['children' => fn ($q) => $q->active()->with(['children' => fn ($cq) => $cq->active()])])
-            ->orderBy('order')
-            ->get();
+        $categories = Cache::remember('public_categories_tree', 300, function () {
+            return Category::active()
+                ->roots()
+                ->with(['children' => fn ($q) => $q->active()->with(['children' => fn ($cq) => $cq->active()])])
+                ->orderBy('order')
+                ->get();
+        });
 
         return $this->successResponse($categories);
     }

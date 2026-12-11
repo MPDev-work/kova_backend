@@ -25,13 +25,24 @@ class AdminTicketController extends Controller
             ->whereNull('staff_deleted_at')
             ->where($hasContent);
 
+        $statsRow = (clone $baseQuery)
+            ->selectRaw("
+                COUNT(*) as total_count,
+                SUM(CASE WHEN status = 'open' THEN 1 ELSE 0 END) as open_count,
+                SUM(CASE WHEN status = 'in_progress' THEN 1 ELSE 0 END) as in_progress_count,
+                SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) as resolved_count,
+                SUM(CASE WHEN status = 'closed' THEN 1 ELSE 0 END) as closed_count
+            ")
+            ->first();
+        $totalCount = (int) ($statsRow?->total_count ?? 0);
+
         $stats = [
-            'total' => (clone $baseQuery)->count(),
-            'open' => (clone $baseQuery)->where('status', 'open')->count(),
-            'in_progress' => (clone $baseQuery)->where('status', 'in_progress')->count(),
-            'resolved' => (clone $baseQuery)->where('status', 'resolved')->count(),
-            'closed' => (clone $baseQuery)->where('status', 'closed')->count(),
-            'platform_count' => (clone $baseQuery)->count(),
+            'total' => $totalCount,
+            'open' => (int) ($statsRow?->open_count ?? 0),
+            'in_progress' => (int) ($statsRow?->in_progress_count ?? 0),
+            'resolved' => (int) ($statsRow?->resolved_count ?? 0),
+            'closed' => (int) ($statsRow?->closed_count ?? 0),
+            'platform_count' => $totalCount,
             'store_count' => 0,
         ];
 
@@ -67,7 +78,7 @@ class AdminTicketController extends Controller
 
         $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
         $tickets = $query->latest('updated_at')->paginate($perPage);
-        $tickets->getCollection()->each(fn (SupportTicket $ticket) => $ticket->attachViewerState($request->user()));
+        SupportTicket::attachViewerStateForCollection($tickets->getCollection(), $request->user());
 
         return $this->successResponse([
             'stats' => $stats,

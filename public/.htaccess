@@ -23,3 +23,11 @@
     RewriteCond %{REQUEST_FILENAME} !-f
     RewriteRule ^ index.php [L]
 </IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE application/json application/javascript text/javascript text/css text/plain text/html application/xml text/xml image/svg+xml
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header append Vary Accept-Encoding
+</IfModule>

@@ -232,6 +232,10 @@ class CartService
 
         if ($guestCart) {
             $guestItems = CartItem::where('cart_id', $guestCart->id)->with(['product', 'variant'])->get();
+            $existingByKey = CartItem::where('cart_id', $userCart->id)
+                ->get()
+                ->keyBy(static fn (CartItem $item) => $item->product_id.':'.($item->product_variant_id ?? 'none'));
+
             foreach ($guestItems as $guestItem) {
                 if (! $guestItem->product) {
                     $guestItem->delete();
@@ -246,10 +250,8 @@ class CartService
                     continue;
                 }
 
-                $existing = CartItem::where('cart_id', $userCart->id)
-                    ->where('product_id', $guestItem->product_id)
-                    ->where('product_variant_id', $guestItem->product_variant_id)
-                    ->first();
+                $key = $guestItem->product_id.':'.($guestItem->product_variant_id ?? 'none');
+                $existing = $existingByKey->get($key);
 
                 if ($existing) {
                     $existing->quantity = min($existing->quantity + $guestItem->quantity, $maxStock);
@@ -258,6 +260,7 @@ class CartService
                     $guestItem->cart_id = $userCart->id;
                     $guestItem->quantity = min($guestItem->quantity, $maxStock);
                     $guestItem->save();
+                    $existingByKey->put($key, $guestItem);
                 }
             }
 

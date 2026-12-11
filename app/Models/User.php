@@ -77,9 +77,9 @@ class User extends Authenticatable
             return true;
         }
 
-        return $this->roles()
-            ->with('permissions')
-            ->get()
+        $this->loadMissing('roles.permissions');
+
+        return $this->roles
             ->flatMap(fn ($role) => $role->permissions)
             ->pluck('slug')
             ->contains($permission);

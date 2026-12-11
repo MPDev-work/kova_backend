@@ -25,7 +25,8 @@ class AdminAuditLogController extends Controller
             $query->where('store_id', $request->input('store_id'));
         }
 
-        $logs = $query->latest()->paginate($request->input('per_page', 25));
+        $perPage = min(max((int) $request->input('per_page', 25), 1), 100);
+        $logs = $query->latest()->paginate($perPage);
 
         return $this->successResponse($logs);
     }

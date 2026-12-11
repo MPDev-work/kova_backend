@@ -25,14 +25,21 @@ class AdminShippingController extends Controller
             ->latest()
             ->get();
 
-        $baseShipments = Order::whereNotNull('parent_id')->where('status', '!=', 'cancelled');
+        $shipmentCounts = Order::whereNotNull('parent_id')
+            ->where('status', '!=', 'cancelled')
+            ->selectRaw("
+                SUM(CASE WHEN status IN ('pending', 'confirmed', 'processing') THEN 1 ELSE 0 END) as pending_dispatch,
+                SUM(CASE WHEN status = 'shipped' THEN 1 ELSE 0 END) as in_transit,
+                SUM(CASE WHEN status IN ('delivered', 'completed') THEN 1 ELSE 0 END) as delivered
+            ")
+            ->first();
 
         $stats = [
             'active_methods' => $methods->where('is_active', true)->count(),
             'total_methods' => $methods->count(),
-            'pending_dispatch' => (clone $baseShipments)->whereIn('status', ['pending', 'confirmed', 'processing'])->count(),
-            'in_transit' => (clone $baseShipments)->where('status', 'shipped')->count(),
-            'delivered' => (clone $baseShipments)->whereIn('status', ['delivered', 'completed'])->count(),
+            'pending_dispatch' => (int) ($shipmentCounts?->pending_dispatch ?? 0),
+            'in_transit' => (int) ($shipmentCounts?->in_transit ?? 0),
+            'delivered' => (int) ($shipmentCounts?->delivered ?? 0),
         ];
 
         $shipmentsQuery = Order::whereNotNull('parent_id')
@@ -59,9 +66,10 @@ class AdminShippingController extends Controller
             }
         }
 
+        $limit = min(max((int) $request->input('per_page', 50), 1), 100);
         $shipments = $shipmentsQuery
             ->latest()
-            ->limit(50)
+            ->limit($limit)
             ->get()
             ->map(function (Order $order) {
                 $rawChild = (string) $order->order_number;

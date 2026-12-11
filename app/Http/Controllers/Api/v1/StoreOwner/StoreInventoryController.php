@@ -17,10 +17,11 @@ class StoreInventoryController extends Controller
     {
         $store = $request->user()->store;
 
+        $perPage = min(max((int) $request->input('per_page', 20), 1), 100);
         $movements = InventoryMovement::where('store_id', $store->id)
             ->with(['product:id,name,sku', 'variant:id,name,sku'])
             ->latest()
-            ->paginate($request->input('per_page', 20));
+            ->paginate($perPage);
 
         return $this->successResponse($movements);
     }
