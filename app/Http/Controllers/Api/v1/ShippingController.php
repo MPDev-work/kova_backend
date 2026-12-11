@@ -19,9 +19,17 @@ class ShippingController extends Controller
 
     public function provinces(): JsonResponse
     {
-        $provinces = Cache::remember('active_provinces_list', 3600, function () {
-            return Province::where('is_active', true)->orderBy('name')->get();
-        });
+        $loadProvinces = static fn (): array => Province::where('is_active', true)
+            ->orderBy('name')
+            ->get()
+            ->toArray();
+
+        $provinces = Cache::remember('active_provinces_list', 3600, $loadProvinces);
+        if (! is_array($provinces)) {
+            Cache::forget('active_provinces_list');
+            $provinces = $loadProvinces();
+            Cache::put('active_provinces_list', $provinces, 3600);
+        }
 
         return $this->successResponse($provinces);
     }

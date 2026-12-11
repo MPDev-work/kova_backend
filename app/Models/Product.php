@@ -113,7 +113,7 @@ class Product extends Model
         return (float) $this->regular_price;
     }
 
-    protected static ?\Illuminate\Database\Eloquent\Collection $cachedGlobalShippingMethods = null;
+    protected static ?array $cachedGlobalShippingMethods = null;
 
     public static function clearGlobalShippingCache(): void
     {
@@ -129,22 +129,38 @@ class Product extends Model
 
         $effectivePrice = $this->effective_price;
 
+        $loadMethods = static fn (): array => ShippingMethod::whereNull('store_id')
+            ->where('is_active', true)
+            ->get(['id', 'calculation_type', 'free_shipping_threshold', 'is_active'])
+            ->map(static fn (ShippingMethod $method): array => [
+                'calculation_type' => $method->calculation_type,
+                'free_shipping_threshold' => $method->free_shipping_threshold !== null
+                    ? (float) $method->free_shipping_threshold
+                    : null,
+            ])
+            ->all();
+
         if (self::$cachedGlobalShippingMethods === null) {
-            self::$cachedGlobalShippingMethods = Cache::remember('global_active_shipping_methods', 300, function () {
-                return ShippingMethod::whereNull('store_id')
-                    ->where('is_active', true)
-                    ->get(['id', 'calculation_type', 'free_shipping_threshold', 'is_active']);
-            });
+            $cached = Cache::remember('global_active_shipping_methods', 300, $loadMethods);
+            if (! is_array($cached)) {
+                Cache::forget('global_active_shipping_methods');
+                $cached = $loadMethods();
+                Cache::put('global_active_shipping_methods', $cached, 300);
+            }
+            self::$cachedGlobalShippingMethods = $cached;
         }
 
         foreach (self::$cachedGlobalShippingMethods as $method) {
-            if ($method->calculation_type === 'free') {
+            if (! is_array($method)) {
+                continue;
+            }
+            if (($method['calculation_type'] ?? null) === 'free') {
                 return true;
             }
             if (
-                $method->free_shipping_threshold !== null
-                && (float) $method->free_shipping_threshold > 0
-                && $effectivePrice >= (float) $method->free_shipping_threshold
+                ($method['free_shipping_threshold'] ?? null) !== null
+                && (float) $method['free_shipping_threshold'] > 0
+                && $effectivePrice >= (float) $method['free_shipping_threshold']
             ) {
                 return true;
             }

@@ -27,7 +27,7 @@ class StoreAnalyticsController extends Controller
         $storeId = $store->id;
 
         $range = $this->dateRangeService->resolve($request, 'all');
-        $cacheKey = 'store_dashboard:'.$storeId.':'.md5(json_encode([
+        $cacheKey = 'store_dashboard:v2:'.$storeId.':'.md5(json_encode([
             'key' => $range['key'],
             'start' => $range['start_date'],
             'end' => $range['end_date'],
@@ -167,7 +167,7 @@ class StoreAnalyticsController extends Controller
                     'revenue' => round((float) $row->revenue, 2),
                     'percent' => $totalUnitsInRange > 0 ? (int) round(($units / $totalUnitsInRange) * 100) : 0,
                 ];
-            })->values();
+            })->values()->all();
 
             $recentOrders = (clone $orderQuery)
                 ->with(['parent:id,order_number'])
@@ -191,7 +191,8 @@ class StoreAnalyticsController extends Controller
                         'created_at' => $ord->created_at?->toISOString(),
                     ];
                 })
-                ->values();
+                ->values()
+                ->all();
 
             $earliestAt = null;
             if (! $from) {
@@ -253,7 +254,7 @@ class StoreAnalyticsController extends Controller
                 ],
                 'trend' => $this->dateRangeService->formatBuckets($buckets),
                 'category_breakdown' => $categoryBreakdown,
-                'top_products' => $topProducts,
+                'top_products' => $topProducts->toArray(),
                 'recent_orders' => $recentOrders,
             ];
         };

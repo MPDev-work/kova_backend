@@ -12,13 +12,19 @@ class CategoryController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $categories = Cache::remember('public_categories_tree', 300, function () {
-            return Category::active()
-                ->roots()
-                ->with(['children' => fn ($q) => $q->active()->with(['children' => fn ($cq) => $cq->active()])])
-                ->orderBy('order')
-                ->get();
-        });
+        $loadCategories = static fn (): array => Category::active()
+            ->roots()
+            ->with(['children' => fn ($q) => $q->active()->with(['children' => fn ($cq) => $cq->active()])])
+            ->orderBy('order')
+            ->get()
+            ->toArray();
+
+        $categories = Cache::remember('public_categories_tree', 300, $loadCategories);
+        if (! is_array($categories)) {
+            Cache::forget('public_categories_tree');
+            $categories = $loadCategories();
+            Cache::put('public_categories_tree', $categories, 300);
+        }
 
         return $this->successResponse($categories);
     }
