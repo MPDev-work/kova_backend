@@ -49,8 +49,21 @@ class CartService
                 $variant = ProductVariant::where('product_id', $productId)
                     ->lockForUpdate()
                     ->findOrFail($variantId);
+
+                if (! $variant->is_active) {
+                    throw ValidationException::withMessages([
+                        'variant_id' => ['Selected option is currently unavailable.'],
+                    ]);
+                }
+
                 $maxStock = (int) $variant->stock_quantity;
             } else {
+                if ($product->variants()->where('is_active', true)->exists()) {
+                    throw ValidationException::withMessages([
+                        'variant_id' => ['Please select a product option before adding to cart.'],
+                    ]);
+                }
+
                 $maxStock = (int) $product->stock_quantity;
             }
 
@@ -163,7 +176,7 @@ class CartService
     public function getCartSummary(Cart $cart): array
     {
         $items = CartItem::where('cart_id', $cart->id)
-            ->with(['product.primaryImage', 'product.category', 'variant', 'store'])
+            ->with(['product.primaryImage', 'product.category', 'product.activeVariants', 'variant', 'store'])
             ->get();
 
         $storesGrouped = [];
@@ -198,18 +211,26 @@ class CartService
             }
 
             $stockAvailable = $item->variant ? (int) $item->variant->stock_quantity : (int) $item->product->stock_quantity;
-            $isOutOfStock = $stockAvailable <= 0 || $item->product->status !== 'published' || ! $item->store->isApproved();
+            $missingRequiredVariant = $item->product_variant_id === null && $item->product->activeVariants->isNotEmpty();
+            $inactiveVariant = $item->variant !== null && ! $item->variant->is_active;
+            $isOutOfStock = $stockAvailable <= 0
+                || $item->product->status !== 'published'
+                || ! $item->store->isApproved()
+                || $missingRequiredVariant
+                || $inactiveVariant;
 
             $storesGrouped[$storeId]['items'][] = [
                 'id' => $item->id,
                 'product_id' => $item->product_id,
                 'product_name' => $item->product->name,
                 'product_slug' => $item->product->slug,
-                'product_image' => $item->product->primaryImage?->image_url,
+                'product_image' => $item->variant?->image_url ?: $item->product->primaryImage?->image_url,
                 'category_slug' => $item->product->category?->slug,
                 'category_name' => $item->product->category?->name,
                 'variant_id' => $item->product_variant_id,
                 'variant_name' => $item->variant?->name,
+                'variant_sku' => $item->variant?->sku,
+                'variant_attributes' => $item->variant?->attributes,
                 'unit_price' => $unitPrice,
                 'quantity' => $item->quantity,
                 'subtotal' => $lineSubtotal,

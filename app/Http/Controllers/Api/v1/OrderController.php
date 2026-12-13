@@ -26,7 +26,7 @@ class OrderController extends Controller
 
         $orders = Order::where('user_id', $user->id)
             ->parents()
-            ->with(['children.store', 'children.items.product.primaryImage', 'children.bakongTransaction'])
+            ->with(['children.store', 'children.items.product.primaryImage', 'children.items.variant', 'children.bakongTransaction'])
             ->latest()
             ->paginate($perPage);
 
@@ -47,6 +47,7 @@ class OrderController extends Controller
             ->with([
                 'children.store',
                 'children.items.product.primaryImage',
+                'children.items.variant',
                 'children.bakongTransaction',
                 'statusHistories',
             ])
@@ -98,7 +99,7 @@ class OrderController extends Controller
                 fn ($q) => $q->where('id', (int) $normalized),
                 fn ($q) => $q->where('order_number', $normalized)
             )
-            ->with(['children.store.bakongAccount', 'children.items.product.primaryImage', 'children.bakongTransaction'])
+            ->with(['children.store.bakongAccount', 'children.items.product.primaryImage', 'children.items.variant', 'children.bakongTransaction'])
             ->firstOrFail();
 
         if ($order->status === 'cancelled') {
@@ -117,7 +118,7 @@ class OrderController extends Controller
             }
         }
 
-        $order->load(['children.store', 'children.items.product.primaryImage', 'children.bakongTransaction']);
+        $order->load(['children.store', 'children.items.product.primaryImage', 'children.items.variant', 'children.bakongTransaction']);
 
         return $this->successResponse($order, 'KHQR ready for payment.');
     }

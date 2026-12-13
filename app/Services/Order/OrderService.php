@@ -211,6 +211,11 @@ class OrderService
                         $variant = ProductVariant::where('product_id', $product->id)
                             ->lockForUpdate()
                             ->findOrFail($item->product_variant_id);
+                        if (! $variant->is_active) {
+                            throw ValidationException::withMessages([
+                                'variant' => ["Selected option {$variant->name} for {$product->name} is no longer available."],
+                            ]);
+                        }
                         $availableQty = max(0, (int) $variant->stock_quantity - ($reserved['variants'][$variant->id] ?? 0));
                         if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
@@ -218,6 +223,11 @@ class OrderService
                             ]);
                         }
                     } else {
+                        if ($product->variants()->where('is_active', true)->exists()) {
+                            throw ValidationException::withMessages([
+                                'variant' => ["Please select an option for {$product->name}."],
+                            ]);
+                        }
                         $availableQty = max(0, (int) $product->stock_quantity - ($reserved['products'][$product->id] ?? 0));
                         if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
@@ -325,7 +335,7 @@ class OrderService
                         'discount' => 0.00,
                         'tax' => 0.00,
                         'total' => $pItem['line_total'],
-                        'attributes_snapshot' => $v?->attributes,
+                        'attributes_snapshot' => $this->buildAttributesSnapshot($v),
                     ]);
 
                     $this->deductStockAtomically($prod, $v, (int) $pItem['quantity']);
@@ -507,6 +517,11 @@ class OrderService
                         $variant = ProductVariant::where('product_id', $product->id)
                             ->lockForUpdate()
                             ->findOrFail($item->product_variant_id);
+                        if (! $variant->is_active) {
+                            throw ValidationException::withMessages([
+                                'variant' => ["Selected option {$variant->name} for {$product->name} is no longer available."],
+                            ]);
+                        }
                         $availableQty = max(0, (int) $variant->stock_quantity - ($reserved['variants'][$variant->id] ?? 0));
                         if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
@@ -514,6 +529,11 @@ class OrderService
                             ]);
                         }
                     } else {
+                        if ($product->variants()->where('is_active', true)->exists()) {
+                            throw ValidationException::withMessages([
+                                'variant' => ["Please select an option for {$product->name}."],
+                            ]);
+                        }
                         $availableQty = max(0, (int) $product->stock_quantity - ($reserved['products'][$product->id] ?? 0));
                         if ($availableQty < $neededQty) {
                             throw ValidationException::withMessages([
@@ -539,7 +559,8 @@ class OrderService
                         'unit_price' => $unitPrice,
                         'quantity' => (int) $item->quantity,
                         'line_total' => $lineTotal,
-                        'attributes_snapshot' => $variant?->attributes,
+                        'attributes_snapshot' => $this->buildAttributesSnapshot($variant),
+                        'variant_image_url' => $variant?->image_url,
                     ];
                 }
 
@@ -959,6 +980,22 @@ class OrderService
     }
 
     /**
+     * @return array<string, string>|null
+     */
+    protected function buildAttributesSnapshot(?ProductVariant $variant): ?array
+    {
+        if (! $variant) {
+            return null;
+        }
+
+        if (is_array($variant->attributes) && count($variant->attributes) > 0) {
+            return $variant->attributes;
+        }
+
+        return ['Option' => $variant->name];
+    }
+
+    /**
      * Atomically verify and decrement stock under an active DB transaction so stock never goes negative.
      */
     protected function deductStockAtomically(?Product $product, ?ProductVariant $variant, int $quantity): void
@@ -975,13 +1012,10 @@ class OrderService
             }
 
             if ($product) {
-                $currentProductStock = (int) Product::where('id', $product->id)->value('stock_quantity');
-                $deductProd = min($currentProductStock, $quantity);
-                if ($deductProd > 0) {
-                    Product::where('id', $product->id)
-                        ->where('stock_quantity', '>=', $deductProd)
-                        ->decrement('stock_quantity', $deductProd);
-                }
+                $totalActive = (int) ProductVariant::where('product_id', $product->id)
+                    ->where('is_active', true)
+                    ->sum('stock_quantity');
+                Product::where('id', $product->id)->update(['stock_quantity' => $totalActive]);
             }
 
             return;
@@ -1047,11 +1081,26 @@ class OrderService
             foreach ($ordersToCancel as $child) {
                 if ($child->status !== 'cancelled') {
                     foreach ($child->items as $item) {
-                        if ($item->product_id) {
-                            Product::where('id', $item->product_id)->increment('stock_quantity', $item->quantity);
-                        }
                         if ($item->product_variant_id) {
-                            ProductVariant::where('id', $item->product_variant_id)->increment('stock_quantity', $item->quantity);
+                            ProductVariant::withTrashed()
+                                ->where('id', $item->product_variant_id)
+                                ->increment('stock_quantity', $item->quantity);
+
+                            if ($item->product_id) {
+                                $hasActiveVariants = ProductVariant::where('product_id', $item->product_id)
+                                    ->where('is_active', true)
+                                    ->exists();
+                                if ($hasActiveVariants) {
+                                    $totalActive = (int) ProductVariant::where('product_id', $item->product_id)
+                                        ->where('is_active', true)
+                                        ->sum('stock_quantity');
+                                    Product::where('id', $item->product_id)->update(['stock_quantity' => $totalActive]);
+                                } else {
+                                    Product::where('id', $item->product_id)->increment('stock_quantity', $item->quantity);
+                                }
+                            }
+                        } elseif ($item->product_id) {
+                            Product::where('id', $item->product_id)->increment('stock_quantity', $item->quantity);
                         }
 
                         InventoryMovement::create([

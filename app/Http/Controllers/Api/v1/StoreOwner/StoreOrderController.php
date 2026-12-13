@@ -22,7 +22,7 @@ class StoreOrderController extends Controller
 
         $query = Order::where('store_id', $store->id)
             ->children()
-            ->with(['parent:id,order_number', 'items', 'bakongTransaction']);
+            ->with(['parent:id,order_number', 'items.variant', 'bakongTransaction']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
@@ -56,7 +56,7 @@ class StoreOrderController extends Controller
 
         $order = Order::where('store_id', $store->id)
             ->children()
-            ->with(['parent:id,order_number', 'items', 'statusHistories', 'bakongTransaction', 'commission'])
+            ->with(['parent:id,order_number', 'items.variant', 'statusHistories', 'bakongTransaction', 'commission'])
             ->findOrFail($id);
 
         return $this->successResponse($this->syncDisplayOrderNumber($order));

@@ -43,6 +43,13 @@ class StoreInventoryController extends Controller
             $lockedProduct = Product::where('store_id', $store->id)->lockForUpdate()->findOrFail($product->id);
             $variant = null;
 
+            $hasActiveVariants = $lockedProduct->variants()->where('is_active', true)->exists();
+            if ($hasActiveVariants && empty($validated['variant_id'])) {
+                throw ValidationException::withMessages([
+                    'variant_id' => ['Please select a product variant to adjust stock.'],
+                ]);
+            }
+
             if (! empty($validated['variant_id'])) {
                 $variant = ProductVariant::where('product_id', $lockedProduct->id)
                     ->lockForUpdate()
@@ -57,32 +64,42 @@ class StoreInventoryController extends Controller
 
                 $variant->stock_quantity = $newVariantStock;
                 $variant->save();
+
+                $lockedProduct->stock_quantity = (int) $lockedProduct->variants()
+                    ->where('is_active', true)
+                    ->sum('stock_quantity');
+                $lockedProduct->save();
+            } else {
+                $newProductStock = $lockedProduct->stock_quantity + $validated['quantity_change'];
+                if ($newProductStock < 0) {
+                    throw ValidationException::withMessages([
+                        'quantity_change' => ["Adjustment would result in negative product stock ({$newProductStock})."],
+                    ]);
+                }
+
+                $lockedProduct->stock_quantity = $newProductStock;
+                $lockedProduct->save();
             }
 
-            $newProductStock = $lockedProduct->stock_quantity + $validated['quantity_change'];
-            if ($newProductStock < 0) {
-                throw ValidationException::withMessages([
-                    'quantity_change' => ["Adjustment would result in negative product stock ({$newProductStock})."],
-                ]);
-            }
-
-            $lockedProduct->stock_quantity = $newProductStock;
-            $lockedProduct->save();
             $product->refresh();
 
-            return InventoryMovement::create([
-                'store_id' => $store->id,
-                'product_id' => $lockedProduct->id,
-                'product_variant_id' => $variant?->id,
-                'quantity_change' => $validated['quantity_change'],
-                'type' => $validated['type'],
-                'notes' => $validated['notes'] ?? 'Manual stock adjustment',
-            ]);
+            return [
+                'movement' => InventoryMovement::create([
+                    'store_id' => $store->id,
+                    'product_id' => $lockedProduct->id,
+                    'product_variant_id' => $variant?->id,
+                    'quantity_change' => $validated['quantity_change'],
+                    'type' => $validated['type'],
+                    'notes' => $validated['notes'] ?? 'Manual stock adjustment',
+                ]),
+                'variant_stock' => $variant?->stock_quantity,
+            ];
         });
 
         return $this->successResponse([
-            'movement' => $movement,
+            'movement' => $movement['movement'],
             'current_stock' => $product->stock_quantity,
+            'variant_stock' => $movement['variant_stock'],
         ], 'Inventory adjusted successfully.');
     }
 }

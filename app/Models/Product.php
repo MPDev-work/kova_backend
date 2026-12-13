@@ -24,7 +24,6 @@ class Product extends Model
         'slug',
         'sku',
         'description',
-        'short_description',
         'regular_price',
         'discount_price',
         'stock_quantity',
@@ -91,7 +90,39 @@ class Product extends Model
 
     public function variants(): HasMany
     {
-        return $this->hasMany(ProductVariant::class);
+        return $this->hasMany(ProductVariant::class)->orderBy('sort_order')->orderBy('id');
+    }
+
+    public function activeVariants(): HasMany
+    {
+        return $this->variants()->where('is_active', true);
+    }
+
+    public function syncFromVariants(): void
+    {
+        $activeVariants = $this->variants()->where('is_active', true)->get();
+
+        if ($activeVariants->isEmpty()) {
+            return;
+        }
+
+        $this->stock_quantity = (int) $activeVariants->sum('stock_quantity');
+
+        $cheapest = $activeVariants->sortBy(static fn (ProductVariant $variant): float => (float) $variant->price)->first();
+        if ($cheapest) {
+            $minPrice = (float) $cheapest->price;
+            $compareAt = $cheapest->compare_at_price !== null ? (float) $cheapest->compare_at_price : null;
+
+            if ($compareAt !== null && $compareAt > $minPrice) {
+                $this->regular_price = $compareAt;
+                $this->discount_price = $minPrice;
+            } else {
+                $this->regular_price = $minPrice;
+                $this->discount_price = null;
+            }
+        }
+
+        $this->save();
     }
 
     public function inventoryMovements(): HasMany

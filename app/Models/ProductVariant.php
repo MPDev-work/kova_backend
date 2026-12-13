@@ -16,18 +16,29 @@ class ProductVariant extends Model
         'sku',
         'name',
         'price',
+        'compare_at_price',
         'stock_quantity',
         'attributes',
         'image_url',
+        'is_active',
+        'sort_order',
     ];
 
     protected function casts(): array
     {
         return [
             'price' => 'decimal:2',
+            'compare_at_price' => 'decimal:2',
             'stock_quantity' => 'integer',
             'attributes' => 'array',
+            'is_active' => 'boolean',
+            'sort_order' => 'integer',
         ];
+    }
+
+    public function scopeActive($query)
+    {
+        return $query->where('is_active', true);
     }
 
     public function product(): BelongsTo

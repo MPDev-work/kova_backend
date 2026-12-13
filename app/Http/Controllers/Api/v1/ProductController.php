@@ -17,7 +17,8 @@ class ProductController extends Controller
             ->with([
                 'primaryImage',
                 'images',
-                'variants',
+                'attributes',
+                'variants' => fn ($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('id'),
                 'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
                 'category',
             ])
@@ -29,7 +30,8 @@ class ProductController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('description', 'like', "%{$search}%")
-                    ->orWhere('sku', 'like', "%{$search}%");
+                    ->orWhere('sku', 'like', "%{$search}%")
+                    ->orWhereHas('variants', fn ($vq) => $vq->where('is_active', true)->where('sku', 'like', "%{$search}%"));
             });
         }
 
@@ -140,7 +142,7 @@ class ProductController extends Controller
             ->with([
                 'images',
                 'attributes',
-                'variants',
+                'variants' => fn ($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('id'),
                 'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
                 'category',
                 'subcategory',
@@ -172,7 +174,8 @@ class ProductController extends Controller
             ->with([
                 'primaryImage',
                 'images',
-                'variants',
+                'attributes',
+                'variants' => fn ($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('id'),
                 'store.shippingMethods' => fn ($q) => $q->where('is_active', true),
                 'category',
             ])
