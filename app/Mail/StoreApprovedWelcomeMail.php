@@ -18,13 +18,19 @@ class StoreApprovedWelcomeMail extends Mailable
 
     public string $publicStoreUrl;
 
+    public string $helpUrl = '';
+
+    public string $logoUrl = '';
+
     public function __construct(
         public User $user,
         public Store $store
     ) {
-        $frontendUrl = rtrim((string) config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
+        $frontendUrl = rtrim((string) (config('services.frontend.url') ?: config('app.frontend_url') ?: env('FRONTEND_URL', 'http://localhost:5173')), '/');
         $this->sellerDashboardUrl = $frontendUrl.'/seller';
         $this->publicStoreUrl = $frontendUrl.'/store/'.$store->slug;
+        $this->helpUrl = $frontendUrl.'/help';
+        $this->logoUrl = $frontendUrl.'/favicon.png';
     }
 
     public function envelope(): Envelope

@@ -53,53 +53,84 @@ class ReviewController extends Controller
         $user = $request->user();
         $product = Product::findOrFail($validated['product_id']);
 
+        $eligibleOrderScope = function ($q) use ($user) {
+            $q->where('user_id', $user->id)
+                ->whereNotIn('status', ['cancelled', 'refunded'])
+                ->where(function ($oq) {
+                    $oq->where('payment_status', 'paid')
+                        ->orWhereIn('status', ['shipped', 'delivered', 'completed']);
+                });
+        };
+
         $purchasedItem = null;
         if (! empty($validated['order_item_id'])) {
             $purchasedItem = OrderItem::where('id', $validated['order_item_id'])
                 ->where('product_id', $product->id)
-                ->whereHas('order', function ($q) use ($user) {
-                    $q->where('user_id', $user->id)
-                        ->where(function ($oq) {
-                            $oq->where('payment_status', 'paid')
-                                ->orWhereIn('status', ['shipped', 'delivered', 'completed']);
-                        });
-                })
+                ->whereHas('order', $eligibleOrderScope)
                 ->first();
 
-            if ($purchasedItem) {
-                $existing = Review::where('user_id', $user->id)
-                    ->where('order_item_id', $purchasedItem->id)
-                    ->first();
-                if ($existing) {
-                    return $this->errorResponse('You have already reviewed this purchased item.', null, 422);
-                }
+            if (! $purchasedItem) {
+                return $this->errorResponse(
+                    'Only customers who purchased this product can write a review.',
+                    null,
+                    403
+                );
+            }
+
+            $existing = Review::where('user_id', $user->id)
+                ->where('order_item_id', $purchasedItem->id)
+                ->first();
+            if ($existing) {
+                return $this->errorResponse(
+                    'You have already reviewed this purchased item.',
+                    null,
+                    422
+                );
             }
         }
 
         if (! $purchasedItem) {
-            $purchasedItem = OrderItem::where('product_id', $product->id)
-                ->whereHas('order', function ($q) use ($user) {
-                    $q->where('user_id', $user->id)
-                        ->where(function ($oq) {
-                            $oq->where('payment_status', 'paid')
-                                ->orWhereIn('status', ['shipped', 'delivered', 'completed']);
-                        });
-                })
+            $eligibleItems = OrderItem::where('product_id', $product->id)
+                ->whereHas('order', $eligibleOrderScope)
                 ->latest()
-                ->first();
-        }
+                ->get();
 
-        $isVerified = $purchasedItem !== null;
+            if ($eligibleItems->isEmpty()) {
+                return $this->errorResponse(
+                    'Only customers who purchased this product can write a review.',
+                    null,
+                    403
+                );
+            }
+
+            $reviewedItemIds = Review::where('user_id', $user->id)
+                ->where('product_id', $product->id)
+                ->whereNotNull('order_item_id')
+                ->pluck('order_item_id')
+                ->all();
+
+            $purchasedItem = $eligibleItems->first(
+                fn ($item) => ! in_array($item->id, $reviewedItemIds, true)
+            );
+
+            if (! $purchasedItem) {
+                return $this->errorResponse(
+                    'You have already reviewed this product.',
+                    null,
+                    422
+                );
+            }
+        }
 
         $review = Review::create([
             'user_id' => $user->id,
             'product_id' => $product->id,
             'store_id' => $product->store_id,
-            'order_item_id' => $purchasedItem?->id,
+            'order_item_id' => $purchasedItem->id,
             'rating' => $validated['rating'],
             'title' => $validated['title'] ?? null,
             'comment' => $validated['comment'],
-            'is_verified_purchase' => $isVerified,
+            'is_verified_purchase' => true,
             'status' => 'approved',
         ]);
 

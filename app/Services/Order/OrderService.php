@@ -1220,7 +1220,7 @@ class OrderService
             'order',
             "New order #{$parentOrder->order_number}",
             "{$customerName} ordered {$qtyLabel} · \${$amount} ({$paymentLabel})",
-            "/seller/orders?search={$parentOrder->order_number}",
+            "/seller/orders?order={$parentOrder->order_number}",
             $buyer->avatar,
             [
                 'order_id' => $childOrder->id,

@@ -15,13 +15,19 @@ class StoreApplicationRejectedMail extends Mailable
 
     public string $reapplyUrl;
 
+    public string $helpUrl = '';
+
+    public string $logoUrl = '';
+
     public function __construct(
         public User $user,
         public string $storeName,
         public string $rejectionReason
     ) {
-        $frontendUrl = rtrim((string) config('services.frontend.url', env('FRONTEND_URL', 'http://localhost:5173')), '/');
+        $frontendUrl = rtrim((string) (config('services.frontend.url') ?: config('app.frontend_url') ?: env('FRONTEND_URL', 'http://localhost:5173')), '/');
         $this->reapplyUrl = $frontendUrl.'/become-a-seller';
+        $this->helpUrl = $frontendUrl.'/help';
+        $this->logoUrl = $frontendUrl.'/favicon.png';
     }
 
     public function envelope(): Envelope

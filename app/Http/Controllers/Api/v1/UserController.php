@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
+use App\Mail\AccountVerificationCodeMail;
 use App\Models\AuditLog;
 use App\Models\User;
 use App\Services\Cloudinary\MediaService;
@@ -161,12 +162,15 @@ class UserController extends Controller
 
         if ($channel === 'email') {
             try {
-                Mail::raw(
-                    "Your Kova verification code is: {$code}\n\nThis code expires in 10 minutes.",
-                    function ($message) use ($target) {
-                        $message->to($target)->subject('Kova Email Verification Code');
-                    }
-                );
+                Mail::to($target)->send(new AccountVerificationCodeMail(
+                    user: $user,
+                    code: $code,
+                    subjectLine: 'Your Kova email verification code',
+                    introText: 'Enter this verification code to confirm your email address on Kova.',
+                    securityNote: "If you didn't request this email, you can safely ignore it.",
+                    footerNote: "You're receiving this email because an email verification code was requested for {$target}.",
+                    expiresMinutes: 10,
+                ));
             } catch (\Throwable $e) {
                 DB::table('user_verification_codes')->where('id', $codeRowId)->delete();
                 Log::warning('Email OTP delivery failed: '.$e->getMessage());
@@ -398,19 +402,25 @@ class UserController extends Controller
 
         if ($channel === 'email') {
             try {
-                $body = $hasCurrentEmail
-                    ? "Your Kova email change verification code is: {$code}\n\nEnter this code to confirm changing your email address from {$currentEmail} to {$target}. If you did not request this change, please secure your account immediately. This code expires in 10 minutes."
-                    : "Your Kova email verification code is: {$code}\n\nEnter this code to add {$target} to your Kova account. This code expires in 10 minutes.";
+                $intro = $hasCurrentEmail
+                    ? "Enter this code to confirm changing your email address from {$currentEmail} to {$target}."
+                    : "Enter this code to add {$target} to your Kova account.";
                 $subject = $hasCurrentEmail
                     ? 'Confirm your Kova email address change'
                     : 'Verify your Kova email address';
+                $securityNote = $hasCurrentEmail
+                    ? 'If you did not request this change, please secure your account immediately.'
+                    : "If you didn't request this email, you can safely ignore it.";
 
-                Mail::raw(
-                    $body,
-                    function ($message) use ($emailDeliveryTarget, $subject) {
-                        $message->to($emailDeliveryTarget)->subject($subject);
-                    }
-                );
+                Mail::to($emailDeliveryTarget)->send(new AccountVerificationCodeMail(
+                    user: $user,
+                    code: $code,
+                    subjectLine: $subject,
+                    introText: $intro,
+                    securityNote: $securityNote,
+                    footerNote: "You're receiving this email because a contact email update was requested for your Kova account.",
+                    expiresMinutes: 10,
+                ));
             } catch (\Throwable $e) {
                 DB::table('user_verification_codes')->where('id', $rowId)->delete();
                 Log::warning('Contact change email OTP failed: '.$e->getMessage());
@@ -553,15 +563,19 @@ class UserController extends Controller
 
         if ($channel === 'email') {
             try {
-                Mail::raw(
-                    "Your Kova verification code for {$actionLabel} is: {$code}\n\nThis code expires in 10 minutes. If you did not request this, change your password immediately.",
-                    function ($message) use ($target, $action) {
-                        $subject = $action === 'deactivate'
-                            ? 'Confirm Kova account deactivation'
-                            : 'Confirm Kova account deletion';
-                        $message->to($target)->subject($subject);
-                    }
-                );
+                $subject = $action === 'deactivate'
+                    ? 'Confirm Kova account deactivation'
+                    : 'Confirm Kova account deletion';
+
+                Mail::to($target)->send(new AccountVerificationCodeMail(
+                    user: $user,
+                    code: $code,
+                    subjectLine: $subject,
+                    introText: "Enter this verification code to confirm {$actionLabel} for your Kova account.",
+                    securityNote: 'If you did not request this action, please secure your account and change your password immediately.',
+                    footerNote: "You're receiving this email because a security verification code was requested for {$target}.",
+                    expiresMinutes: 10,
+                ));
             } catch (\Throwable $e) {
                 DB::table('user_verification_codes')->where('id', $rowId)->delete();
                 Log::warning("Security action ({$action}) email OTP failed: ".$e->getMessage());
