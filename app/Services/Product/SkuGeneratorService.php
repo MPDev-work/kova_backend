@@ -30,15 +30,12 @@ class SkuGeneratorService
 
     public function generateProductSku(string $productName, int $storeId): string
     {
-        $ascii = strtoupper((string) preg_replace('/[^A-Za-z0-9]/', '', Str::ascii($productName)));
-        $prefix = substr($ascii, 0, 5);
-        if (strlen($prefix) < 3) {
-            $prefix = str_pad($prefix ?: 'PRD', 3, 'X');
-        }
+        $order = Product::withTrashed()->where('store_id', $storeId)->count() + 1;
 
         do {
-            $suffix = strtoupper(Str::random(4));
-            $candidate = "KV-S{$storeId}-{$prefix}-{$suffix}";
+            $padded = str_pad((string) $order, 3, '0', STR_PAD_LEFT);
+            $candidate = "{$storeId}-PD-{$padded}";
+            $order++;
         } while (Product::withTrashed()->where('sku', $candidate)->exists());
 
         return $candidate;

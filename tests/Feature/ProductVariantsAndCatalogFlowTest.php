@@ -6,13 +6,16 @@ use App\Models\BakongAccount;
 use App\Models\Category;
 use App\Models\CheckoutSession;
 use App\Models\InventoryMovement;
+use App\Models\Media;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\Role;
 use App\Models\Store;
 use App\Models\StorePaymentConfiguration;
 use App\Models\User;
+use App\Services\Cloudinary\CloudinaryService;
 use App\Services\Order\OrderService;
 use Database\Seeders\CambodiaProvincesSeeder;
 use Database\Seeders\PlatformSettingsSeeder;
@@ -140,7 +143,7 @@ class ProductVariantsAndCatalogFlowTest extends TestCase
         $product = Product::with(['variants', 'attributes'])->findOrFail($productData['id']);
 
         $this->assertNotEmpty($product->sku);
-        $this->assertStringStartsWith("KV-S{$store->id}-", $product->sku);
+        $this->assertSame("{$store->id}-PD-001", $product->sku);
         $this->assertEquals(12, $product->stock_quantity);
         $this->assertEquals(899.00, (float) $product->regular_price);
         $this->assertEquals(799.00, (float) $product->discount_price);
@@ -440,5 +443,114 @@ class ProductVariantsAndCatalogFlowTest extends TestCase
             'quantity_change' => -1,
             'type' => 'sale',
         ]);
+    }
+
+    public function test_auto_generated_product_sku_increments_per_store_order(): void
+    {
+        [$seller, $store] = $this->createSellerWithApprovedStore();
+        Sanctum::actingAs($seller);
+
+        $first = $this->postJson('/api/v1/store-owner/products', [
+            'name' => 'First Store Product',
+            'sku' => '',
+            'regular_price' => 19.00,
+            'stock_quantity' => 5,
+            'status' => 'published',
+        ])->assertStatus(201);
+
+        $second = $this->postJson('/api/v1/store-owner/products', [
+            'name' => 'Second Store Product',
+            'sku' => '',
+            'regular_price' => 29.00,
+            'stock_quantity' => 8,
+            'status' => 'published',
+        ])->assertStatus(201);
+
+        $this->assertSame("{$store->id}-PD-001", $first->json('data.sku'));
+        $this->assertSame("{$store->id}-PD-002", $second->json('data.sku'));
+    }
+
+    public function test_converting_standard_product_to_variant_deletes_old_standard_images_from_cloud(): void
+    {
+        $deletedAssets = [];
+        $fakeCloudinary = new class($deletedAssets) extends CloudinaryService
+        {
+            public array $deleted;
+
+            public function __construct(array &$deleted)
+            {
+                parent::__construct();
+                $this->deleted = &$deleted;
+            }
+
+            public function delete(string $publicId, string $resourceType = 'image'): bool
+            {
+                $this->deleted[] = ['public_id' => $publicId, 'resource_type' => $resourceType];
+
+                return true;
+            }
+        };
+        $this->app->instance(CloudinaryService::class, $fakeCloudinary);
+
+        [$seller, $store] = $this->createSellerWithApprovedStore();
+        Sanctum::actingAs($seller);
+
+        $oldUrl = 'https://res.cloudinary.com/demo/image/upload/v1/kova/products/old-standard.jpg';
+        $media = Media::create([
+            'user_id' => $seller->id,
+            'store_id' => $store->id,
+            'file_name' => 'old-standard.jpg',
+            'public_id' => 'kova/products/old-standard',
+            'secure_url' => $oldUrl,
+            'resource_type' => 'image',
+            'file_format' => 'jpg',
+            'file_size' => 1024,
+            'folder' => 'kova/products',
+        ]);
+
+        $product = Product::create([
+            'store_id' => $store->id,
+            'name' => 'Standard Tee',
+            'slug' => 'standard-tee',
+            'sku' => "{$store->id}-PD-001",
+            'regular_price' => 20.00,
+            'stock_quantity' => 10,
+            'status' => 'published',
+        ]);
+
+        ProductImage::create([
+            'product_id' => $product->id,
+            'media_id' => $media->id,
+            'image_url' => $oldUrl,
+            'public_id' => $media->public_id,
+            'sort_order' => 0,
+            'is_primary' => true,
+        ]);
+
+        $this->putJson("/api/v1/store-owner/products/{$product->id}", [
+            'attributes' => [
+                ['name' => 'Color', 'values' => ['Black']],
+            ],
+            'variants' => [
+                [
+                    'name' => 'Black',
+                    'sku' => '',
+                    'price' => 22.00,
+                    'stock_quantity' => 6,
+                    'attributes' => ['Color' => 'Black'],
+                    'is_active' => true,
+                ],
+            ],
+        ])->assertStatus(200);
+
+        $this->app->terminate();
+
+        $this->assertDatabaseMissing('product_images', [
+            'product_id' => $product->id,
+            'image_url' => $oldUrl,
+        ]);
+        $this->assertSoftDeleted('media', ['id' => $media->id]);
+        $this->assertCount(1, $deletedAssets);
+        $this->assertSame('kova/products/old-standard', $deletedAssets[0]['public_id']);
     }
 }

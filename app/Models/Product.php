@@ -35,6 +35,7 @@ class Product extends Model
         'free_shipping',
         'video_url',
         'specifications',
+        'support_media',
         'seo_title',
         'seo_description',
         'seo_keywords',
@@ -50,6 +51,7 @@ class Product extends Model
             'low_stock_threshold' => 'integer',
             'dimensions' => 'array',
             'specifications' => 'array',
+            'support_media' => 'array',
             'is_featured' => 'boolean',
             'free_shipping' => 'boolean',
         ];

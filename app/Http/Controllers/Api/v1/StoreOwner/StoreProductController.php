@@ -76,6 +76,8 @@ class StoreProductController extends Controller
             'free_shipping' => ['nullable', 'boolean'],
             'video_url' => ['nullable', 'url:http,https'],
             'specifications' => ['nullable', 'array'],
+            'support_media' => ['nullable', 'array', 'max:8'],
+            'support_media.*' => ['required', 'string', 'url:http,https'],
             'seo_title' => ['nullable', 'string', 'max:255'],
             'seo_description' => ['nullable', 'string', 'max:500'],
             'seo_keywords' => ['nullable', 'string', 'max:255'],
@@ -86,7 +88,7 @@ class StoreProductController extends Controller
             'images.*.sort_order' => ['nullable', 'integer'],
             'images.*.is_primary' => ['nullable', 'boolean'],
 
-            'attributes' => ['nullable', 'array', 'max:2'],
+            'attributes' => ['nullable', 'array', 'max:5'],
             'attributes.*.name' => ['required', 'string', 'max:60'],
             'attributes.*.values' => ['required', 'array', 'min:1', 'max:30'],
             'attributes.*.values.*' => ['required', 'string', 'max:60'],
@@ -137,8 +139,9 @@ class StoreProductController extends Controller
         }
 
         $sanitizedSpecs = $this->sanitizeSpecifications($validated['specifications'] ?? null);
+        $sanitizedSupportMedia = $this->sanitizeSupportMedia($validated['support_media'] ?? null);
 
-        $product = DB::transaction(function () use ($store, $validated, $request, $incomingVariants, $hasVariants, $productSku, $sanitizedSpecs) {
+        $product = DB::transaction(function () use ($store, $validated, $request, $incomingVariants, $hasVariants, $productSku, $sanitizedSpecs, $sanitizedSupportMedia) {
             $slugBase = Str::slug($validated['name']) ?: 'product';
             $slug = $slugBase;
             $counter = 1;
@@ -152,6 +155,7 @@ class StoreProductController extends Controller
             $productData['sku'] = $productSku;
             $productData['low_stock_threshold'] = $validated['low_stock_threshold'] ?? 5;
             $productData['specifications'] = $sanitizedSpecs;
+            $productData['support_media'] = $sanitizedSupportMedia;
 
             if ($hasVariants) {
                 $productData['regular_price'] = (float) ($incomingVariants[0]['price'] ?? 0);
@@ -300,6 +304,8 @@ class StoreProductController extends Controller
             'free_shipping' => ['nullable', 'boolean'],
             'video_url' => ['nullable', 'url:http,https'],
             'specifications' => ['nullable', 'array'],
+            'support_media' => ['sometimes', 'nullable', 'array', 'max:8'],
+            'support_media.*' => ['required', 'string', 'url:http,https'],
             'seo_title' => ['nullable', 'string', 'max:255'],
             'seo_description' => ['nullable', 'string', 'max:500'],
             'seo_keywords' => ['nullable', 'string', 'max:255'],
@@ -311,7 +317,7 @@ class StoreProductController extends Controller
             'images.*.sort_order' => ['nullable', 'integer'],
             'images.*.is_primary' => ['nullable', 'boolean'],
 
-            'attributes' => ['sometimes', 'nullable', 'array', 'max:2'],
+            'attributes' => ['sometimes', 'nullable', 'array', 'max:5'],
             'attributes.*.name' => ['required', 'string', 'max:60'],
             'attributes.*.values' => ['required', 'array', 'min:1', 'max:30'],
             'attributes.*.values.*' => ['required', 'string', 'max:60'],
@@ -331,9 +337,11 @@ class StoreProductController extends Controller
 
         $hasVariantsPayload = array_key_exists('variants', $validated);
         $incomingVariants = $hasVariantsPayload ? array_values($validated['variants'] ?? []) : [];
+        $hadVariantsBefore = $product->variants()->exists();
         $willHaveVariants = $hasVariantsPayload
             ? count($incomingVariants) > 0
-            : $product->variants()->exists();
+            : $hadVariantsBefore;
+        $convertingStandardToVariant = ! $hadVariantsBefore && $hasVariantsPayload && count($incomingVariants) > 0;
 
         if ($hasVariantsPayload && count($incomingVariants) > 0) {
             $this->validateVariantPayload($incomingVariants, $product->id);
@@ -351,6 +359,8 @@ class StoreProductController extends Controller
 
         $removedImages = [];
         $removedVariantImageUrls = [];
+        $oldSupportMediaUrls = is_array($product->support_media) ? $product->support_media : [];
+        $hasSupportMediaPayload = array_key_exists('support_media', $validated);
 
         DB::transaction(function () use (
             $store,
@@ -359,6 +369,8 @@ class StoreProductController extends Controller
             $request,
             $hasVariantsPayload,
             $incomingVariants,
+            $convertingStandardToVariant,
+            $hasSupportMediaPayload,
             &$removedImages,
             &$removedVariantImageUrls
         ) {
@@ -380,6 +392,10 @@ class StoreProductController extends Controller
                 $updateData['specifications'] = $this->sanitizeSpecifications($validated['specifications']);
             }
 
+            if ($hasSupportMediaPayload) {
+                $updateData['support_media'] = $this->sanitizeSupportMedia($validated['support_media']);
+            }
+
             if ($hasVariantsPayload && count($incomingVariants) > 0) {
                 unset($updateData['regular_price'], $updateData['discount_price'], $updateData['stock_quantity']);
             } else {
@@ -393,7 +409,30 @@ class StoreProductController extends Controller
 
             $product->update($updateData);
 
-            if (array_key_exists('images', $validated)) {
+            if ($convertingStandardToVariant) {
+                $derivedImages = [];
+                $seenVariantUrls = [];
+                $orderedForImages = array_merge(
+                    array_values(array_filter($incomingVariants, static fn (array $v) => ! array_key_exists('is_active', $v) || (bool) $v['is_active'])),
+                    array_values(array_filter($incomingVariants, static fn (array $v) => array_key_exists('is_active', $v) && ! (bool) $v['is_active']))
+                );
+                foreach ($orderedForImages as $v) {
+                    $url = trim((string) ($v['image_url'] ?? ''));
+                    if ($url === '' || in_array($url, $seenVariantUrls, true)) {
+                        continue;
+                    }
+                    $seenVariantUrls[] = $url;
+                    $derivedImages[] = [
+                        'image_url' => $url,
+                        'sort_order' => count($derivedImages),
+                        'is_primary' => count($derivedImages) === 0,
+                    ];
+                    if (count($derivedImages) >= 8) {
+                        break;
+                    }
+                }
+                $removedImages = $this->syncProductImages($product, $derivedImages, $request->user());
+            } elseif (array_key_exists('images', $validated)) {
                 $removedImages = $this->syncProductImages($product, $validated['images'] ?? [], $request->user());
             }
 
@@ -537,9 +576,13 @@ class StoreProductController extends Controller
             'public_id' => $oldImg['public_id'] ?? null,
         ], $removedImages);
 
+        $product->refresh();
+        $activeSupportMediaUrls = is_array($product->support_media) ? $product->support_media : [];
+
         $activeUrlsAfterSave = array_unique(array_merge(
             $product->images()->pluck('image_url')->all(),
-            $product->variants()->pluck('image_url')->filter()->all()
+            $product->variants()->pluck('image_url')->filter()->all(),
+            $activeSupportMediaUrls
         ));
 
         $cleanupTargets = array_values(array_filter(
@@ -550,6 +593,15 @@ class StoreProductController extends Controller
         foreach ($removedVariantImageUrls as $removedUrl) {
             if (! in_array($removedUrl, $activeUrlsAfterSave, true)) {
                 $cleanupTargets[] = ['url' => $removedUrl];
+            }
+        }
+
+        if ($hasSupportMediaPayload) {
+            foreach ($oldSupportMediaUrls as $oldSupportUrl) {
+                $trimmed = trim((string) $oldSupportUrl);
+                if ($trimmed !== '' && ! in_array($trimmed, $activeUrlsAfterSave, true)) {
+                    $cleanupTargets[] = ['url' => $trimmed];
+                }
             }
         }
 
@@ -643,6 +695,30 @@ class StoreProductController extends Controller
             $v = trim((string) $value);
             if ($k !== '' && $v !== '') {
                 $clean[$k] = $v;
+            }
+        }
+
+        return empty($clean) ? null : $clean;
+    }
+
+    /**
+     * @param  array<int, mixed>|null  $media
+     * @return array<int, string>|null
+     */
+    protected function sanitizeSupportMedia(?array $media): ?array
+    {
+        if (! is_array($media)) {
+            return null;
+        }
+
+        $clean = [];
+        foreach ($media as $url) {
+            $trimmed = trim((string) $url);
+            if ($trimmed !== '' && ! in_array($trimmed, $clean, true)) {
+                $clean[] = $trimmed;
+                if (count($clean) >= 8) {
+                    break;
+                }
             }
         }
 
@@ -752,6 +828,10 @@ class StoreProductController extends Controller
             ->values()
             ->all();
 
+        $supportMediaUrls = is_array($product->support_media)
+            ? array_values(array_filter(array_map(static fn ($u) => trim((string) $u), $product->support_media)))
+            : [];
+
         DB::transaction(function () use ($product) {
             $product->images()->delete();
             $product->delete();
@@ -764,6 +844,10 @@ class StoreProductController extends Controller
         ], $imagesToClean);
 
         foreach ($variantUrls as $url) {
+            $cleanupTargets[] = ['url' => $url];
+        }
+
+        foreach ($supportMediaUrls as $url) {
             $cleanupTargets[] = ['url' => $url];
         }
 
