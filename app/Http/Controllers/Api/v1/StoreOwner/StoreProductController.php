@@ -58,9 +58,10 @@ class StoreProductController extends Controller
     public function store(Request $request): JsonResponse
     {
         $store = $request->user()->store;
+        $isDraft = $request->input('status') === 'draft';
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            'name' => $isDraft ? ['nullable', 'string', 'max:255'] : ['required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100', 'unique:products,sku'],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
@@ -95,15 +96,21 @@ class StoreProductController extends Controller
 
             'variants' => ['nullable', 'array', 'max:100'],
             'variants.*.sku' => ['nullable', 'string', 'max:100'],
-            'variants.*.name' => ['required', 'string', 'max:150'],
-            'variants.*.price' => ['required', 'numeric', 'min:0.01'],
+            'variants.*.name' => $isDraft ? ['nullable', 'string', 'max:150'] : ['required', 'string', 'max:150'],
+            'variants.*.price' => $isDraft ? ['nullable', 'numeric', 'min:0'] : ['required', 'numeric', 'min:0.01'],
             'variants.*.compare_at_price' => ['nullable', 'numeric', 'min:0'],
-            'variants.*.stock_quantity' => ['required', 'integer', 'min:0'],
+            'variants.*.stock_quantity' => $isDraft ? ['nullable', 'integer', 'min:0'] : ['required', 'integer', 'min:0'],
             'variants.*.attributes' => ['nullable', 'array'],
             'variants.*.image_url' => ['nullable', 'string', 'url:http,https'],
             'variants.*.is_active' => ['nullable', 'boolean'],
             'variants.*.sort_order' => ['nullable', 'integer', 'min:0'],
         ]);
+
+        $resolvedName = trim((string) ($validated['name'] ?? ''));
+        if ($resolvedName === '') {
+            $resolvedName = 'Untitled Draft';
+        }
+        $validated['name'] = $resolvedName;
 
         $incomingVariants = array_values($validated['variants'] ?? []);
         $hasVariants = count($incomingVariants) > 0;
@@ -113,24 +120,38 @@ class StoreProductController extends Controller
             $stockQuantity = $validated['stock_quantity'] ?? null;
             $errors = [];
 
-            if ($regularPrice === null || (float) $regularPrice <= 0) {
-                $errors['regular_price'] = ['Regular price is required and must be greater than 0.'];
-            }
-            if ($stockQuantity === null) {
-                $errors['stock_quantity'] = ['Stock quantity is required.'];
-            }
-            if (
-                isset($validated['discount_price'])
-                && $regularPrice !== null
-                && (float) $validated['discount_price'] >= (float) $regularPrice
-            ) {
-                $errors['discount_price'] = ['The discount price must be less than the regular price.'];
+            if ($isDraft) {
+                $regularNum = $regularPrice !== null ? (float) $regularPrice : 0.0;
+                $validated['regular_price'] = $regularNum;
+                $validated['stock_quantity'] = $stockQuantity !== null ? (int) $stockQuantity : 0;
+
+                if (
+                    isset($validated['discount_price'])
+                    && $regularNum > 0
+                    && (float) $validated['discount_price'] >= $regularNum
+                ) {
+                    $errors['discount_price'] = ['The discount price must be less than the regular price.'];
+                }
+            } else {
+                if ($regularPrice === null || (float) $regularPrice <= 0) {
+                    $errors['regular_price'] = ['Regular price is required and must be greater than 0.'];
+                }
+                if ($stockQuantity === null) {
+                    $errors['stock_quantity'] = ['Stock quantity is required.'];
+                }
+                if (
+                    isset($validated['discount_price'])
+                    && $regularPrice !== null
+                    && (float) $validated['discount_price'] >= (float) $regularPrice
+                ) {
+                    $errors['discount_price'] = ['The discount price must be less than the regular price.'];
+                }
             }
             if (! empty($errors)) {
                 throw ValidationException::withMessages($errors);
             }
         } else {
-            $this->validateVariantPayload($incomingVariants);
+            $this->validateVariantPayload($incomingVariants, null, $isDraft);
         }
 
         $productSku = trim((string) ($validated['sku'] ?? ''));
@@ -190,11 +211,14 @@ class StoreProductController extends Controller
 
                 foreach ($incomingVariants as $idx => $var) {
                     $attrs = is_array($var['attributes'] ?? null) ? $var['attributes'] : [];
+                    $varName = trim((string) ($var['name'] ?? '')) ?: 'Variant '.($idx + 1);
+                    $varPrice = (float) ($var['price'] ?? 0);
+                    $varStock = (int) ($var['stock_quantity'] ?? 0);
                     $variantSku = trim((string) ($var['sku'] ?? ''));
                     if ($variantSku === '') {
                         $variantSku = $this->skuGenerator->generateVariantSku(
                             $product->sku,
-                            $var['name'],
+                            $varName,
                             $attrs,
                             $reservedSkus
                         );
@@ -203,10 +227,10 @@ class StoreProductController extends Controller
                     $variant = ProductVariant::create([
                         'product_id' => $product->id,
                         'sku' => $variantSku,
-                        'name' => trim($var['name']),
-                        'price' => $var['price'],
+                        'name' => $varName,
+                        'price' => $varPrice,
                         'compare_at_price' => $var['compare_at_price'] ?? null,
-                        'stock_quantity' => (int) $var['stock_quantity'],
+                        'stock_quantity' => $varStock,
                         'attributes' => ! empty($attrs) ? $attrs : null,
                         'image_url' => $var['image_url'] ?? null,
                         'is_active' => array_key_exists('is_active', $var) ? (bool) $var['is_active'] : true,
@@ -286,9 +310,11 @@ class StoreProductController extends Controller
     {
         $store = $request->user()->store;
         $product = Product::where('store_id', $store->id)->findOrFail($id);
+        $targetStatus = (string) ($request->input('status') ?? $product->status);
+        $isDraft = $targetStatus === 'draft';
 
         $validated = $request->validate([
-            'name' => ['sometimes', 'string', 'max:255'],
+            'name' => $isDraft ? ['sometimes', 'nullable', 'string', 'max:255'] : ['sometimes', 'required', 'string', 'max:255'],
             'sku' => ['nullable', 'string', 'max:100', "unique:products,sku,{$product->id}"],
             'category_id' => ['nullable', 'integer', 'exists:categories,id'],
             'subcategory_id' => ['nullable', 'integer', 'exists:categories,id'],
@@ -325,10 +351,10 @@ class StoreProductController extends Controller
             'variants' => ['sometimes', 'nullable', 'array', 'max:100'],
             'variants.*.id' => ['nullable', 'integer'],
             'variants.*.sku' => ['nullable', 'string', 'max:100'],
-            'variants.*.name' => ['required', 'string', 'max:150'],
-            'variants.*.price' => ['required', 'numeric', 'min:0.01'],
+            'variants.*.name' => $isDraft ? ['nullable', 'string', 'max:150'] : ['required', 'string', 'max:150'],
+            'variants.*.price' => $isDraft ? ['nullable', 'numeric', 'min:0'] : ['required', 'numeric', 'min:0.01'],
             'variants.*.compare_at_price' => ['nullable', 'numeric', 'min:0'],
-            'variants.*.stock_quantity' => ['required', 'integer', 'min:0'],
+            'variants.*.stock_quantity' => $isDraft ? ['nullable', 'integer', 'min:0'] : ['required', 'integer', 'min:0'],
             'variants.*.attributes' => ['nullable', 'array'],
             'variants.*.image_url' => ['nullable', 'string', 'url:http,https'],
             'variants.*.is_active' => ['nullable', 'boolean'],
@@ -344,14 +370,41 @@ class StoreProductController extends Controller
         $convertingStandardToVariant = ! $hadVariantsBefore && $hasVariantsPayload && count($incomingVariants) > 0;
 
         if ($hasVariantsPayload && count($incomingVariants) > 0) {
-            $this->validateVariantPayload($incomingVariants, $product->id);
+            $this->validateVariantPayload($incomingVariants, $product->id, $isDraft);
         }
 
         $effectiveRegularPrice = array_key_exists('regular_price', $validated) && $validated['regular_price'] !== null
             ? (float) $validated['regular_price']
-            : (float) $product->regular_price;
+            : ($isDraft && array_key_exists('regular_price', $validated) ? 0.0 : (float) $product->regular_price);
 
-        if (! $willHaveVariants && isset($validated['discount_price']) && (float) $validated['discount_price'] >= $effectiveRegularPrice) {
+        if (! $isDraft) {
+            $effectiveName = trim((string) (array_key_exists('name', $validated) ? ($validated['name'] ?? '') : $product->name));
+            if ($effectiveName === '') {
+                throw ValidationException::withMessages([
+                    'name' => ['Product title is required.'],
+                ]);
+            }
+
+            if (! $willHaveVariants) {
+                if ($effectiveRegularPrice <= 0) {
+                    throw ValidationException::withMessages([
+                        'regular_price' => ['Regular price is required and must be greater than 0.'],
+                    ]);
+                }
+                if (isset($validated['discount_price']) && (float) $validated['discount_price'] >= $effectiveRegularPrice) {
+                    return $this->errorResponse('Discount price must be less than regular price.', [
+                        'discount_price' => ['The discount price must be less than the regular price.'],
+                    ], 422);
+                }
+            } elseif (! $hasVariantsPayload) {
+                $existingActiveVariants = $product->variants()->where('is_active', true)->get();
+                if ($existingActiveVariants->isEmpty() || $existingActiveVariants->contains(static fn (ProductVariant $v) => (float) $v->price <= 0)) {
+                    throw ValidationException::withMessages([
+                        'variants' => ['Add at least one active variant with a price greater than 0 before publishing.'],
+                    ]);
+                }
+            }
+        } elseif (! $willHaveVariants && isset($validated['discount_price']) && $effectiveRegularPrice > 0 && (float) $validated['discount_price'] >= $effectiveRegularPrice) {
             return $this->errorResponse('Discount price must be less than regular price.', [
                 'discount_price' => ['The discount price must be less than the regular price.'],
             ], 422);
@@ -367,6 +420,7 @@ class StoreProductController extends Controller
             $product,
             $validated,
             $request,
+            $isDraft,
             $hasVariantsPayload,
             $incomingVariants,
             $convertingStandardToVariant,
@@ -376,11 +430,20 @@ class StoreProductController extends Controller
         ) {
             $updateData = Arr::except($validated, ['images', 'attributes', 'variants']);
 
+            if (array_key_exists('name', $updateData)) {
+                $trimmedName = trim((string) ($updateData['name'] ?? ''));
+                if ($trimmedName === '') {
+                    $updateData['name'] = 'Untitled Draft';
+                } else {
+                    $updateData['name'] = $trimmedName;
+                }
+            }
+
             if (array_key_exists('sku', $updateData)) {
                 $trimmedSku = trim((string) ($updateData['sku'] ?? ''));
                 if ($trimmedSku === '') {
                     $updateData['sku'] = $product->sku ?: $this->skuGenerator->generateProductSku(
-                        $validated['name'] ?? $product->name,
+                        $updateData['name'] ?? $product->name,
                         (int) $store->id
                     );
                 } else {
@@ -400,10 +463,18 @@ class StoreProductController extends Controller
                 unset($updateData['regular_price'], $updateData['discount_price'], $updateData['stock_quantity']);
             } else {
                 if (array_key_exists('regular_price', $updateData) && $updateData['regular_price'] === null) {
-                    unset($updateData['regular_price']);
+                    if ($isDraft) {
+                        $updateData['regular_price'] = 0;
+                    } else {
+                        unset($updateData['regular_price']);
+                    }
                 }
                 if (array_key_exists('stock_quantity', $updateData) && $updateData['stock_quantity'] === null) {
-                    unset($updateData['stock_quantity']);
+                    if ($isDraft) {
+                        $updateData['stock_quantity'] = 0;
+                    } else {
+                        unset($updateData['stock_quantity']);
+                    }
                 }
             }
 
@@ -473,15 +544,17 @@ class StoreProductController extends Controller
                         $existing = $variantId ? $existingVariants->get($variantId) : null;
                         $attrs = is_array($var['attributes'] ?? null) ? $var['attributes'] : [];
                         $manualSku = trim((string) ($var['sku'] ?? ''));
+                        $varName = trim((string) ($var['name'] ?? '')) ?: 'Variant '.($idx + 1);
+                        $varPrice = (float) ($var['price'] ?? 0);
                         $isActive = array_key_exists('is_active', $var) ? (bool) $var['is_active'] : true;
-                        $newStock = (int) $var['stock_quantity'];
+                        $newStock = (int) ($var['stock_quantity'] ?? 0);
 
                         if ($existing) {
                             $resolvedSku = $manualSku !== ''
                                 ? $manualSku
                                 : ($existing->sku ?: $this->skuGenerator->generateVariantSku(
                                     $product->sku,
-                                    $var['name'],
+                                    $varName,
                                     $attrs,
                                     $reservedSkus
                                 ));
@@ -490,8 +563,8 @@ class StoreProductController extends Controller
 
                             $existing->update([
                                 'sku' => $resolvedSku,
-                                'name' => trim($var['name']),
-                                'price' => $var['price'],
+                                'name' => $varName,
+                                'price' => $varPrice,
                                 'compare_at_price' => $var['compare_at_price'] ?? null,
                                 'stock_quantity' => $newStock,
                                 'attributes' => ! empty($attrs) ? $attrs : null,
@@ -517,7 +590,7 @@ class StoreProductController extends Controller
                                 ? $manualSku
                                 : $this->skuGenerator->generateVariantSku(
                                     $product->sku,
-                                    $var['name'],
+                                    $varName,
                                     $attrs,
                                     $reservedSkus
                                 );
@@ -525,8 +598,8 @@ class StoreProductController extends Controller
                             $created = ProductVariant::create([
                                 'product_id' => $product->id,
                                 'sku' => $resolvedSku,
-                                'name' => trim($var['name']),
-                                'price' => $var['price'],
+                                'name' => $varName,
+                                'price' => $varPrice,
                                 'compare_at_price' => $var['compare_at_price'] ?? null,
                                 'stock_quantity' => $newStock,
                                 'attributes' => ! empty($attrs) ? $attrs : null,
@@ -618,7 +691,7 @@ class StoreProductController extends Controller
     /**
      * @param  array<int, array<string, mixed>>  $variants
      */
-    protected function validateVariantPayload(array $variants, ?int $productId = null): void
+    protected function validateVariantPayload(array $variants, ?int $productId = null, bool $isDraft = false): void
     {
         $errors = [];
         $activeCount = 0;
@@ -630,12 +703,18 @@ class StoreProductController extends Controller
                 $activeCount++;
             }
 
-            $price = (float) ($var['price'] ?? 0);
+            $price = isset($var['price']) && $var['price'] !== null ? (float) $var['price'] : 0.0;
             $compareAt = isset($var['compare_at_price']) && $var['compare_at_price'] !== null
                 ? (float) $var['compare_at_price']
                 : null;
 
-            if ($compareAt !== null && $compareAt <= $price) {
+            if (! $isDraft && $price <= 0) {
+                $errors["variants.{$idx}.price"] = [
+                    'Variant price must be greater than 0.',
+                ];
+            }
+
+            if ($compareAt !== null && ($price > 0 || ! $isDraft) && $compareAt <= $price) {
                 $errors["variants.{$idx}.compare_at_price"] = [
                     'Compare-at price must be greater than the variant price.',
                 ];
@@ -670,7 +749,7 @@ class StoreProductController extends Controller
             }
         }
 
-        if ($activeCount === 0) {
+        if (! $isDraft && $activeCount === 0) {
             $errors['variants'] = ['At least one variant must remain active.'];
         }
 

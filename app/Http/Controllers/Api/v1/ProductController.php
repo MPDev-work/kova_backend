@@ -3,6 +3,8 @@
 namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
+use App\Models\CartItem;
+use App\Models\OrderItem;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -148,7 +150,25 @@ class ProductController extends Controller
                 'subcategory',
                 'reviews' => fn ($q) => $q->where('status', 'approved')->with('user')->latest()->limit(5),
             ])
+            ->withCount(['reviews' => fn ($q) => $q->where('status', 'approved')])
+            ->withAvg(['reviews' => fn ($q) => $q->where('status', 'approved')], 'rating')
             ->firstOrFail();
+
+        $soldCount = (int) OrderItem::query()
+            ->join('orders', 'order_items.order_id', '=', 'orders.id')
+            ->where('order_items.product_id', $product->id)
+            ->whereNull('orders.deleted_at')
+            ->where('orders.payment_status', 'paid')
+            ->where('orders.status', '!=', 'cancelled')
+            ->sum('order_items.quantity');
+
+        $addedToCartCount = (int) CartItem::query()
+            ->where('product_id', $product->id)
+            ->distinct('cart_id')
+            ->count('cart_id');
+
+        $product->setAttribute('sold_count', $soldCount);
+        $product->setAttribute('added_to_cart_count', $addedToCartCount);
 
         return $this->successResponse($product);
     }

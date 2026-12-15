@@ -115,7 +115,7 @@ class Product extends Model
             $minPrice = (float) $cheapest->price;
             $compareAt = $cheapest->compare_at_price !== null ? (float) $cheapest->compare_at_price : null;
 
-            if ($compareAt !== null && $compareAt > $minPrice) {
+            if ($minPrice > 0 && $compareAt !== null && $compareAt > $minPrice) {
                 $this->regular_price = $compareAt;
                 $this->discount_price = $minPrice;
             } else {
