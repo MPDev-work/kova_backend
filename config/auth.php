@@ -126,5 +126,7 @@ return [
     */
 
     'login_otp_enabled' => filter_var(env('AUTH_LOGIN_OTP_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+    'login_max_attempts' => max(1, (int) env('AUTH_LOGIN_MAX_ATTEMPTS', 5)),
+    'login_lockout_seconds' => max(30, (int) env('AUTH_LOGIN_LOCKOUT_SECONDS', 300)),
 
 ];

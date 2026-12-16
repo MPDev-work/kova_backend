@@ -434,4 +434,81 @@ class ProductionAuthHardeningTest extends TestCase
             }
         }
     }
+
+    public function test_password_login_locks_out_after_5_failed_attempts_and_unlocks_on_expiry_or_reset(): void
+    {
+        Config::set('auth.login_otp_enabled', false);
+        Config::set('auth.login_max_attempts', 5);
+        Config::set('auth.login_lockout_seconds', 300);
+
+        $user = $this->createCustomer([
+            'email' => 'lockout-user@example.com',
+            'password' => Hash::make('CorrectPass123!'),
+        ]);
+        $otherUser = $this->createCustomer([
+            'email' => 'other-user@example.com',
+            'password' => Hash::make('OtherPass123!'),
+        ]);
+
+        // Attempts 1-4 fail with 422 and decrement attempts_remaining
+        foreach ([4, 3, 2, 1] as $expectedRemaining) {
+            $res = $this->postJson('/api/v1/auth/login', [
+                'identifier' => $user->email,
+                'password' => 'WrongPassword!',
+            ]);
+
+            $res->assertStatus(422)
+                ->assertJsonPath('success', false)
+                ->assertJsonPath('data.locked', false)
+                ->assertJsonPath('data.max_attempts', 5)
+                ->assertJsonPath('data.attempts_remaining', $expectedRemaining);
+        }
+
+        // 5th failed attempt immediately locks out with 429
+        $lockRes = $this->postJson('/api/v1/auth/login', [
+            'identifier' => $user->email,
+            'password' => 'WrongPassword!',
+        ]);
+
+        $lockRes->assertStatus(429)
+            ->assertHeader('Retry-After')
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('data.locked', true)
+            ->assertJsonPath('data.reason', 'too_many_login_attempts')
+            ->assertJsonPath('data.max_attempts', 5)
+            ->assertJsonPath('data.attempts_remaining', 0);
+
+        $this->assertGreaterThan(0, (int) $lockRes->json('data.retry_after'));
+        $this->assertNotEmpty($lockRes->json('data.locked_until'));
+
+        // 6th attempt even with the correct password is blocked while locked
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => $user->email,
+            'password' => 'CorrectPass123!',
+        ])->assertStatus(429)
+            ->assertJsonPath('data.locked', true);
+
+        // A different user from the same IP is unaffected
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => $otherUser->email,
+            'password' => 'OtherPass123!',
+        ])->assertOk()
+            ->assertJsonPath('success', true);
+
+        // After lockout window expires, correct password succeeds and resets failed counter
+        $this->travel((int) config('auth.login_lockout_seconds') + 1)->seconds();
+
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => $user->email,
+            'password' => 'CorrectPass123!',
+        ])->assertOk()
+            ->assertJsonPath('success', true);
+
+        // Counter was cleared on success: a new wrong attempt starts fresh at 4 remaining
+        $this->postJson('/api/v1/auth/login', [
+            'identifier' => $user->email,
+            'password' => 'WrongAgain!',
+        ])->assertStatus(422)
+            ->assertJsonPath('data.attempts_remaining', 4);
+    }
 }

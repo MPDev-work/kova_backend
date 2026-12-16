@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use RuntimeException;
 
@@ -134,6 +135,27 @@ class AuthController extends Controller
             ], 422);
         }
 
+        $maxAttempts = max(1, (int) config('auth.login_max_attempts', 5));
+        $lockoutSeconds = max(30, (int) config('auth.login_lockout_seconds', 300));
+        $accountMaxAttempts = $maxAttempts * 2;
+        $accountLockoutSeconds = $lockoutSeconds * 3;
+        $ip = (string) $request->ip();
+
+        $normalizedIdentifier = $this->normalizeLoginThrottleIdentifier($identifier);
+        $throttleKeys = $this->loginThrottleKeys($normalizedIdentifier, $ip);
+
+        $primaryLocked = RateLimiter::tooManyAttempts($throttleKeys['primary'], $maxAttempts);
+        $accountLocked = RateLimiter::tooManyAttempts($throttleKeys['account'], $accountMaxAttempts);
+        if ($primaryLocked || $accountLocked) {
+            $retryAfter = max(
+                1,
+                $primaryLocked ? RateLimiter::availableIn($throttleKeys['primary']) : 0,
+                $accountLocked ? RateLimiter::availableIn($throttleKeys['account']) : 0
+            );
+
+            return $this->loginLockoutResponse($retryAfter, $maxAttempts);
+        }
+
         $isEmailLogin = str_contains($identifier, '@');
         $user = null;
 
@@ -151,10 +173,49 @@ class AuthController extends Controller
         }
 
         if (! $user || ! Hash::check($validated['password'], $user->password)) {
-            return $this->errorResponse('Email or phone number or password was not correct.', [
-                'identifier' => ['Email or phone number or password was not correct.'],
+            RateLimiter::hit($throttleKeys['primary'], $lockoutSeconds);
+            RateLimiter::hit($throttleKeys['account'], $accountLockoutSeconds);
+
+            $primaryNowLocked = RateLimiter::tooManyAttempts($throttleKeys['primary'], $maxAttempts);
+            $accountNowLocked = RateLimiter::tooManyAttempts($throttleKeys['account'], $accountMaxAttempts);
+            if ($primaryNowLocked || $accountNowLocked) {
+                $retryAfter = max(
+                    1,
+                    $primaryNowLocked ? RateLimiter::availableIn($throttleKeys['primary']) : 0,
+                    $accountNowLocked ? RateLimiter::availableIn($throttleKeys['account']) : 0
+                );
+
+                return $this->loginLockoutResponse($retryAfter, $maxAttempts);
+            }
+
+            $attemptsRemaining = max(0, min(
+                RateLimiter::remaining($throttleKeys['primary'], $maxAttempts),
+                RateLimiter::remaining($throttleKeys['account'], $accountMaxAttempts)
+            ));
+            $attemptsUsed = max(1, $maxAttempts - $attemptsRemaining);
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Email or phone number or password was not correct.',
+                'errors' => [
+                    'identifier' => ['Email or phone number or password was not correct.'],
+                ],
+                'data' => [
+                    'locked' => false,
+                    'max_attempts' => $maxAttempts,
+                    'attempts_used' => $attemptsUsed,
+                    'attempts_remaining' => $attemptsRemaining,
+                    'lockout_seconds' => $lockoutSeconds,
+                ],
             ], 422);
         }
+
+        $this->clearLoginThrottle([
+            $identifier,
+            $user->email,
+            $user->phone_e164,
+            $user->phone,
+        ], $ip);
 
         if ($user->status === 'pending_deletion' && $user->deletion_scheduled_at && now()->gte($user->deletion_scheduled_at)) {
             $user->tokens()->delete();
@@ -851,6 +912,12 @@ class AuthController extends Controller
         );
 
         if ($status === Password::PASSWORD_RESET) {
+            $this->clearLoginThrottle([
+                $email,
+                $user?->phone_e164,
+                $user?->phone,
+            ], (string) $request->ip());
+
             return $this->successResponse(
                 null,
                 'Your password has been updated. Please sign in with your new password.'
@@ -902,6 +969,82 @@ class AuthController extends Controller
         $user->sendEmailVerificationNotification();
 
         return $this->successResponse(null, 'Verification link sent to your email.');
+    }
+
+    protected function normalizeLoginThrottleIdentifier(string $identifier): string
+    {
+        $trimmed = trim($identifier);
+        if (str_contains($trimmed, '@')) {
+            return strtolower($trimmed);
+        }
+
+        $normalizedPhone = $this->phoneNumberService->normalize($trimmed);
+        if ($normalizedPhone !== null) {
+            return $normalizedPhone;
+        }
+
+        return strtolower(preg_replace('/\s+/', '', $trimmed) ?? $trimmed);
+    }
+
+    /**
+     * @return array{primary: string, account: string}
+     */
+    protected function loginThrottleKeys(string $normalizedIdentifier, string $ip): array
+    {
+        return [
+            'primary' => 'auth_login:id_ip:'.sha1($normalizedIdentifier.'|'.$ip),
+            'account' => 'auth_login:acct:'.sha1($normalizedIdentifier),
+        ];
+    }
+
+    protected function formatLoginLockoutMessage(int $retryAfter): string
+    {
+        if ($retryAfter >= 60) {
+            $mins = (int) ceil($retryAfter / 60);
+
+            return "You've reached the sign-in attempt limit. Please wait {$mins} ".($mins === 1 ? 'minute' : 'minutes').' before trying again.';
+        }
+
+        return "You've reached the sign-in attempt limit. Please wait {$retryAfter} ".($retryAfter === 1 ? 'second' : 'seconds').' before trying again.';
+    }
+
+    protected function loginLockoutResponse(int $retryAfter, int $maxAttempts): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => $this->formatLoginLockoutMessage($retryAfter),
+            'errors' => (object) [],
+            'data' => [
+                'locked' => true,
+                'reason' => 'too_many_login_attempts',
+                'retry_after' => $retryAfter,
+                'locked_until' => now()->addSeconds($retryAfter)->toIso8601String(),
+                'max_attempts' => $maxAttempts,
+                'attempts_remaining' => 0,
+            ],
+        ], 429)->header('Retry-After', (string) $retryAfter);
+    }
+
+    protected function clearLoginThrottle(array $rawIdentifiers, ?string $ip = null): void
+    {
+        $seen = [];
+        foreach ($rawIdentifiers as $raw) {
+            $value = is_string($raw) ? trim($raw) : '';
+            if ($value === '') {
+                continue;
+            }
+            $normalized = $this->normalizeLoginThrottleIdentifier($value);
+            if ($normalized === '' || isset($seen[$normalized])) {
+                continue;
+            }
+            $seen[$normalized] = true;
+
+            $keys = $this->loginThrottleKeys($normalized, $ip ?? '');
+            RateLimiter::clear($keys['account']);
+            if ($ip !== null) {
+                RateLimiter::clear($keys['primary']);
+            }
+        }
     }
 
     protected function formatUser(User $user): array
