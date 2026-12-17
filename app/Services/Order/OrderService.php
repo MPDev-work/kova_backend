@@ -629,7 +629,6 @@ class OrderService
                 ];
             }
 
-            $expirationMinutes = max(5, (int) config('bakong.qr_expiration_minutes', 15));
             $session = CheckoutSession::create([
                 'user_id' => $user->id,
                 'session_token' => 'CHK-'.Str::upper(Str::random(24)),
@@ -651,7 +650,7 @@ class OrderService
                     'packages' => $packagesSnapshot,
                 ],
                 'status' => 'pending',
-                'expires_at' => now()->addMinutes($expirationMinutes),
+                'expires_at' => now()->addSeconds(BakongKhqrService::QR_EXPIRY_SECONDS),
             ]);
 
             $storeOrdersData = [];

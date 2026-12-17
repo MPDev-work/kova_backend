@@ -19,12 +19,14 @@ use App\Models\Store;
 use App\Models\StorePaymentConfiguration;
 use App\Models\User;
 use App\Services\Bakong\BakongKhqrService;
+use App\Services\Bakong\BakongService;
 use App\Services\Bakong\BakongTransactionService;
 use App\Services\Bakong\BakongVerificationService;
 use App\Services\Commission\CommissionService;
 use Database\Seeders\PlatformSettingsSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use KHQR\BakongKHQR;
 use Laravel\Sanctum\Sanctum;
@@ -66,19 +68,29 @@ class BakongAndCommissionFullAuditTest extends TestCase
             'registered_email' => 'coffee@khmer.com',
             'api_token' => 'short',
             'merchant_name' => 'Khmer Coffee',
-        ])->assertStatus(422);
+        ])->assertStatus(200);
 
         $this->postJson('/api/v1/store-owner/bakong/connect', [
             'bakong_account_id' => 'khmercoffee@aclb',
             'registered_email' => 'coffee@khmer.com',
-            'api_token' => 'VALID_SECRET_TOKEN_123456',
             'merchant_name' => 'Khmer Coffee',
             'merchant_city' => 'Phnom Penh',
         ])->assertStatus(200);
 
+        // Store owners no longer supply/store API tokens; the platform token is managed centrally.
+        $this->assertNull($store->bakongAccount->fresh()->getDecryptedToken());
+
+        config([
+            'bakong.environment' => 'sit',
+            'bakong.api_url' => BakongService::SIT_API_URL,
+            'bakong.api_token' => null,
+        ]);
+        app(BakongService::class)->setPlatformToken('PLATFORM_TEST_TOKEN_123456');
+
         $status = $this->getJson('/api/v1/store-owner/bakong/status')->assertStatus(200);
-        $this->assertStringNotContainsString('VALID_SECRET_TOKEN_123456', $status->getContent());
+        $this->assertStringNotContainsString('PLATFORM_TEST_TOKEN_123456', $status->getContent());
         $this->assertStringNotContainsString('encrypted_token', $status->getContent());
+        $this->assertTrue((bool) $status->json('data.platform_token_configured'));
 
         Http::fake([
             'https://sit-api-bakong.nbc.gov.kh/v1/check_bakong_account' => Http::response([
@@ -272,15 +284,18 @@ class BakongAndCommissionFullAuditTest extends TestCase
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'pending');
         $this->assertEquals('pending', $child->fresh()->payment_status);
+        Cache::forget("bakong_verify_cooldown_{$tx->id}");
 
         $this->getJson('/api/v1/payments/bakong/BILL-SEC-01/status')
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'pending');
+        Cache::forget("bakong_verify_cooldown_{$tx->id}");
 
         $this->getJson('/api/v1/payments/bakong/BILL-SEC-01/status')
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'pending');
         $this->assertEquals('expired', $account->fresh()->connection_status);
+        Cache::forget("bakong_verify_cooldown_{$tx->id}");
 
         $account->update(['connection_status' => 'connected']);
 

@@ -4,21 +4,19 @@ namespace App\Http\Controllers\Api\v1;
 
 use App\Http\Controllers\Controller;
 use App\Models\BakongTransaction;
-use App\Models\CheckoutSession;
-use App\Models\OrderStatusHistory;
 use App\Models\User;
+use App\Services\Bakong\BakongExpiryService;
 use App\Services\Bakong\BakongTransactionService;
 use App\Services\Bakong\BakongVerificationService;
-use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Validation\ValidationException;
 
 class BakongPaymentController extends Controller
 {
     public function __construct(
         protected BakongVerificationService $verificationService,
-        protected BakongTransactionService $transactionService
+        protected BakongTransactionService $transactionService,
+        protected BakongExpiryService $expiryService
     ) {}
 
     public function checkStatus(string $billNumberOrMd5, Request $request): JsonResponse
@@ -37,21 +35,22 @@ class BakongPaymentController extends Controller
             );
         }
 
-        if ($transaction->payment_status === 'expired') {
-            return $this->errorResponse('Payment timed out. Your order is saved as awaiting payment.', [
-                'payment_status' => 'expired',
-                'order_number' => $transaction->childOrder?->order_number,
-                'parent_order_number' => $transaction->parentOrder?->order_number,
-                'order_status' => $transaction->parentOrder?->status ?? 'pending',
-                'order_payment_status' => $transaction->parentOrder?->payment_status ?? 'pending',
-            ], 410);
-        }
-
         if ($transaction->payment_status === 'failed') {
             return $this->errorResponse('This payment request was cancelled.', [
                 'payment_status' => 'failed',
                 'order_status' => $transaction->parentOrder?->status ?? 'cancelled',
             ], 410);
+        }
+
+        if ($transaction->payment_status === 'expired') {
+            if ($transaction->isWithinLateRecoveryWindow()) {
+                $recovered = $this->recoverLatePayment($transaction, $viewer);
+                if ($recovered) {
+                    return $recovered;
+                }
+            }
+
+            return $this->expiredResponse($transaction);
         }
 
         $isPastExpiry = $transaction->expires_at && now()->gt($transaction->expires_at);
@@ -67,56 +66,18 @@ class BakongPaymentController extends Controller
             );
         }
 
-        if ($transaction->expires_at && now()->gt($transaction->expires_at)) {
-            $transaction->update(['payment_status' => 'expired']);
+        if ($isPastExpiry) {
+            $this->expiryService->expireIfOverdue($transaction);
+            $transaction->refresh()->load(['store.bakongAccount', 'childOrder', 'parentOrder', 'checkoutSession']);
 
-            if (! $transaction->child_order_id && $transaction->checkout_session_id) {
-                $session = CheckoutSession::find($transaction->checkout_session_id);
-                if ($session && $session->status === 'pending') {
-                    try {
-                        app(OrderService::class)->materializeCheckoutSession(
-                            $session,
-                            'Payment timed out. Order saved as awaiting payment.'
-                        );
-                        $session->update(['status' => 'timed_out']);
-                        $transaction->refresh()->load(['childOrder', 'parentOrder']);
-                    } catch (ValidationException) {
-                        $session->update(['status' => 'timed_out']);
-                    }
-                }
+            if ($transaction->payment_status === 'successful') {
+                return $this->successResponse(
+                    $this->buildSuccessPayload($transaction, null, $viewer),
+                    'Payment verified successfully.'
+                );
             }
 
-            if ($transaction->childOrder && $transaction->childOrder->payment_status !== 'paid' && $transaction->childOrder->status !== 'cancelled') {
-                $transaction->childOrder->update([
-                    'status' => 'pending',
-                    'payment_status' => 'pending',
-                ]);
-                OrderStatusHistory::create([
-                    'order_id' => $transaction->childOrder->id,
-                    'status' => 'pending',
-                    'notes' => "KHQR ({$transaction->bill_number}) timed out. Order remains awaiting payment.",
-                ]);
-            }
-
-            if ($transaction->parentOrder && $transaction->parentOrder->payment_status !== 'paid' && $transaction->parentOrder->status !== 'cancelled') {
-                $transaction->parentOrder->update([
-                    'status' => 'pending',
-                    'payment_status' => 'pending',
-                ]);
-                OrderStatusHistory::create([
-                    'order_id' => $transaction->parentOrder->id,
-                    'status' => 'pending',
-                    'notes' => 'Payment timed out. Order saved as awaiting payment.',
-                ]);
-            }
-
-            return $this->errorResponse('Payment timed out. Your order is saved as awaiting payment.', [
-                'payment_status' => 'expired',
-                'order_number' => $transaction->childOrder?->order_number,
-                'parent_order_number' => $transaction->parentOrder?->order_number,
-                'order_status' => 'pending',
-                'order_payment_status' => 'pending',
-            ], 410);
+            return $this->expiredResponse($transaction);
         }
 
         return $this->successResponse([
@@ -126,6 +87,41 @@ class BakongPaymentController extends Controller
             'expires_at' => $transaction->expires_at,
             'seconds_remaining' => max(0, now()->diffInSeconds($transaction->expires_at, false)),
         ], 'Waiting for payment confirmation...');
+    }
+
+    protected function recoverLatePayment(BakongTransaction $transaction, ?User $viewer): ?JsonResponse
+    {
+        // Obey normal verification cooldown and 429 backoff on public status polling.
+        $verification = $this->verificationService->verifyTransaction($transaction, false);
+
+        if (! $verification || empty($verification['verified'])) {
+            return null;
+        }
+
+        $this->transactionService->markAsSuccessful($transaction, $verification);
+        $transaction->refresh()->load(['store.bakongAccount', 'childOrder', 'parentOrder', 'checkoutSession']);
+
+        return $this->successResponse(
+            $this->buildSuccessPayload($transaction, $verification, $viewer),
+            'Late payment verified successfully.'
+        );
+    }
+
+    protected function expiredResponse(BakongTransaction $transaction): JsonResponse
+    {
+        $orderSaved = (bool) ($transaction->parent_order_id || $transaction->child_order_id);
+        $message = $orderSaved
+            ? 'Payment timed out. Your order is saved as awaiting payment.'
+            : 'Payment timed out and your order could not be saved because some items are no longer available. Please return to checkout.';
+
+        return $this->errorResponse($message, [
+            'payment_status' => 'expired',
+            'order_saved' => $orderSaved,
+            'order_number' => $transaction->childOrder?->order_number,
+            'parent_order_number' => $transaction->parentOrder?->order_number,
+            'order_status' => $transaction->parentOrder?->status ?? ($orderSaved ? 'pending' : null),
+            'order_payment_status' => $transaction->parentOrder?->payment_status ?? ($orderSaved ? 'pending' : null),
+        ], 410);
     }
 
     protected function buildSuccessPayload(
@@ -257,7 +253,19 @@ class BakongPaymentController extends Controller
             return $this->errorResponse('Transaction not found.', null, 404);
         }
 
-        $verification = $this->verificationService->verifyTransaction($transaction);
+        if ($transaction->payment_status === 'successful') {
+            return $this->successResponse(null, 'Webhook processed. Payment already verified.');
+        }
+
+        if ($transaction->payment_status === 'failed') {
+            return $this->successResponse(null, 'Webhook received.');
+        }
+
+        if ($transaction->payment_status === 'expired' && ! $transaction->isWithinLateRecoveryWindow()) {
+            return $this->successResponse(null, 'Webhook received.');
+        }
+
+        $verification = $this->verificationService->verifyTransaction($transaction, false);
         if ($verification && ! empty($verification['verified'])) {
             $this->transactionService->markAsSuccessful($transaction, $verification);
 

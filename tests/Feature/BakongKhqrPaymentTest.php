@@ -60,8 +60,10 @@ class BakongKhqrPaymentTest extends TestCase
 
         $account = BakongAccount::where('store_id', $store->id)->first();
         $this->assertNotNull($account);
-        $this->assertNotEquals('SECRET_BAKONG_TOKEN_XYZ_123', $account->encrypted_token);
-        $this->assertEquals('SECRET_BAKONG_TOKEN_XYZ_123', $account->getDecryptedToken());
+        $this->assertSame('connected', $account->connection_status);
+        // Store-owner supplied API tokens are ignored; tokens are managed centrally via platform settings.
+        $this->assertNull($account->getDecryptedToken());
+        $this->assertEmpty($account->encrypted_token);
     }
 
     public function test_bakong_payment_verification_updates_orders_and_calculates_commission(): void

@@ -13,6 +13,7 @@ use App\Services\Commission\CommissionService;
 use App\Services\Notification\TelegramNotificationService;
 use App\Services\Order\OrderService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class BakongTransactionService
 {
@@ -40,12 +41,39 @@ class BakongTransactionService
                 }
             }
 
+            $childOrder = $lockedTransaction->childOrder;
+            $isDuplicateChildPayment = $childOrder !== null && $childOrder->payment_status === 'paid';
+
             $lockedTransaction->update([
                 'payment_status' => 'successful',
                 'bakong_hash' => $verificationData['hash'] ?? null,
                 'verified_at' => now(),
                 'raw_response' => $verificationData['raw'] ?? null,
             ]);
+
+            // Deactivate any other unpaid QRs for this child order so they cannot be paid or recovered.
+            if ($lockedTransaction->child_order_id) {
+                BakongTransaction::where('child_order_id', $lockedTransaction->child_order_id)
+                    ->where('id', '!=', $lockedTransaction->id)
+                    ->whereIn('payment_status', ['pending', 'expired'])
+                    ->update(['payment_status' => 'failed']);
+            }
+
+            if ($isDuplicateChildPayment) {
+                Log::critical('Duplicate Bakong payment detected for already-paid child order; manual refund reconciliation required.', [
+                    'bakong_transaction_id' => $lockedTransaction->id,
+                    'child_order_id' => $childOrder->id,
+                    'parent_order_id' => $lockedTransaction->parent_order_id,
+                    'bill_number' => $lockedTransaction->bill_number,
+                    'bakong_hash' => $verificationData['hash'] ?? null,
+                    'amount' => (float) $lockedTransaction->amount,
+                    'currency' => $lockedTransaction->currency,
+                ]);
+
+                $transaction->refresh();
+
+                return true;
+            }
 
             PaymentTransaction::firstOrCreate(
                 ['transaction_reference' => $lockedTransaction->transaction_reference],
@@ -62,7 +90,6 @@ class BakongTransactionService
                 ]
             );
 
-            $childOrder = $lockedTransaction->childOrder;
             if ($childOrder && $childOrder->payment_status !== 'paid') {
                 $childOrder->update([
                     'payment_status' => 'paid',

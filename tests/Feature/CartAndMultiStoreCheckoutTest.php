@@ -14,6 +14,7 @@ use Database\Seeders\CambodiaProvincesSeeder;
 use Database\Seeders\PlatformSettingsSeeder;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -144,6 +145,39 @@ class CartAndMultiStoreCheckoutTest extends TestCase
         $checkoutResponse->assertStatus(201)
             ->assertJsonPath('success', true);
 
+        $storeOrders = collect($checkoutResponse->json('data.order.store_orders'))->keyBy('store_id');
+        $this->assertCount(2, $storeOrders);
+        $this->assertEquals(130.00, (float) $checkoutResponse->json('data.order.subtotal_amount'));
+
+        // KHQR checkout creates the order only after payment is verified.
+        $this->assertSame(0, Order::parents()->count());
+
+        Http::fake([
+            '*/v1/check_transaction_by_md5*' => Http::sequence()
+                ->push([
+                    'responseCode' => 0,
+                    'data' => [
+                        'hash' => 'HASH-CART-STORE-ALPHA',
+                        'toAccountId' => 'storealpha@aclb',
+                        'amount' => 100.00,
+                        'currency' => 'USD',
+                    ],
+                ], 200)
+                ->push([
+                    'responseCode' => 0,
+                    'data' => [
+                        'hash' => 'HASH-CART-STORE-BETA',
+                        'toAccountId' => 'storebeta@abaa',
+                        'amount' => 30.00,
+                        'currency' => 'USD',
+                    ],
+                ], 200),
+        ]);
+
+        $this->getJson('/api/v1/payments/bakong/'.$storeOrders[$store1->id]['khqr']['bill_number'].'/status')
+            ->assertStatus(200)
+            ->assertJsonPath('data.payment_status', 'successful');
+
         $parentOrder = Order::parents()->first();
         $this->assertNotNull($parentOrder);
         $this->assertEquals(130.00, (float) $parentOrder->subtotal_amount);
@@ -167,6 +201,11 @@ class CartAndMultiStoreCheckoutTest extends TestCase
         $this->assertCount(1, $childB->items);
         $this->assertEquals('Cotton Shirt', $childB->items->first()->product_name);
         $this->assertEquals(1, $childB->items->first()->quantity);
+
+        $this->getJson('/api/v1/payments/bakong/'.$storeOrders[$store2->id]['khqr']['bill_number'].'/status')
+            ->assertStatus(200)
+            ->assertJsonPath('data.payment_status', 'successful')
+            ->assertJsonPath('data.parent_order_status', 'paid');
 
         $productA->refresh();
         $productB->refresh();

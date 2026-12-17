@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('users:purge-scheduled-deletions')->daily();
+Schedule::command('bakong:expire-pending')->everyMinute()->withoutOverlapping();

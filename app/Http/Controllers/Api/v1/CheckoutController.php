@@ -118,7 +118,9 @@ class CheckoutController extends Controller
                     'bill_number' => $child->bakongTransaction->bill_number,
                     'amount' => (float) $child->bakongTransaction->amount,
                     'currency' => $child->bakongTransaction->currency,
-                    'khqr_payload' => $child->bakongTransaction->khqr_payload,
+                    'khqr_payload' => ($child->payment_status !== 'paid' && $child->bakongTransaction->payment_status === 'pending')
+                        ? $child->bakongTransaction->khqr_payload
+                        : null,
                     'qr_md5' => $child->bakongTransaction->qr_md5,
                     'expires_at' => $child->bakongTransaction->expires_at,
                     'payment_status' => $child->bakongTransaction->payment_status,

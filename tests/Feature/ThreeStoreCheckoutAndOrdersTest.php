@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\BakongAccount;
 use App\Models\Category;
+use App\Models\CheckoutSession;
 use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductVariant;
@@ -134,30 +135,33 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
             'total_amount' => 1.00,
         ])->assertStatus(201);
 
-        $parentOrder = Order::parents()->first();
-        $this->assertNotNull($parentOrder);
-        $this->assertEquals(150.00, (float) $parentOrder->subtotal_amount);
-        $this->assertEquals(3.00, (float) $parentOrder->shipping_amount);
-        $this->assertEquals(153.00, (float) $parentOrder->total_amount);
+        $sessionToken = $checkout->json('data.checkout_session_token');
+        $session = CheckoutSession::where('session_token', $sessionToken)->firstOrFail();
+        $this->assertSame('pending', $session->status);
+        $this->assertTrue($session->expires_at->gt(now()->addSeconds(285)));
+        $this->assertTrue($session->expires_at->lte(now()->addSeconds(300)));
 
-        $children = $parentOrder->children()->with('bakongTransaction')->get();
-        $this->assertCount(3, $children);
+        $storeOrders = collect($checkout->json('data.order.store_orders'))->keyBy('store_id');
+        $this->assertCount(3, $storeOrders);
 
-        $child1 = $children->firstWhere('store_id', $store1->id);
-        $child2 = $children->firstWhere('store_id', $store2->id);
-        $child3 = $children->firstWhere('store_id', $store3->id);
+        // Client-supplied total_amount is ignored; totals are computed from authoritative cart/server data.
+        $this->assertEquals(150.00, (float) $checkout->json('data.order.subtotal_amount'));
+        $this->assertEquals(3.00, (float) $checkout->json('data.order.shipping_amount'));
+        $this->assertEquals(153.00, (float) $checkout->json('data.order.total_amount'));
 
-        $this->assertEquals(43.00, (float) $child1->total_amount);
-        $this->assertEquals(50.00, (float) $child2->total_amount);
-        $this->assertEquals(60.00, (float) $child3->total_amount);
+        $this->assertEquals(43.00, (float) $storeOrders[$store1->id]['total_amount']);
+        $this->assertEquals(50.00, (float) $storeOrders[$store2->id]['total_amount']);
+        $this->assertEquals(60.00, (float) $storeOrders[$store3->id]['total_amount']);
 
-        $this->assertNotEquals($child1->bakongTransaction->bill_number, $child2->bakongTransaction->bill_number);
-        $this->assertNotEquals($child2->bakongTransaction->qr_md5, $child3->bakongTransaction->qr_md5);
+        $bill1 = $storeOrders[$store1->id]['khqr']['bill_number'];
+        $bill2 = $storeOrders[$store2->id]['khqr']['bill_number'];
+        $bill3 = $storeOrders[$store3->id]['khqr']['bill_number'];
 
-        $this->getJson('/api/v1/orders')->assertStatus(200)->assertJsonCount(1, 'data.data');
-        $this->getJson("/api/v1/orders/{$parentOrder->id}")
-            ->assertStatus(200)
-            ->assertJsonCount(3, 'data.children');
+        $this->assertNotEquals($bill1, $bill2);
+        $this->assertNotEquals($storeOrders[$store2->id]['khqr']['qr_md5'], $storeOrders[$store3->id]['khqr']['qr_md5']);
+
+        // KHQR orders are created only when payment is verified.
+        $this->assertSame(0, Order::parents()->count());
 
         Http::fake([
             '*/v1/check_transaction_by_md5*' => Http::sequence()
@@ -182,10 +186,35 @@ class ThreeStoreCheckoutAndOrdersTest extends TestCase
                 ], 200),
         ]);
 
-        $this->getJson("/api/v1/payments/bakong/{$child1->bakongTransaction->bill_number}/status")
+        $this->getJson("/api/v1/payments/bakong/{$bill1}/status")
             ->assertStatus(200)
             ->assertJsonPath('data.payment_status', 'successful')
             ->assertJsonPath('data.parent_order_status', 'partially_paid');
+
+        $parentOrder = Order::parents()->first();
+        $this->assertNotNull($parentOrder);
+        $this->assertEquals(150.00, (float) $parentOrder->subtotal_amount);
+        $this->assertEquals(3.00, (float) $parentOrder->shipping_amount);
+        $this->assertEquals(153.00, (float) $parentOrder->total_amount);
+
+        $children = $parentOrder->children()->with('bakongTransaction')->get();
+        $this->assertCount(3, $children);
+
+        $child1 = $children->firstWhere('store_id', $store1->id);
+        $child2 = $children->firstWhere('store_id', $store2->id);
+        $child3 = $children->firstWhere('store_id', $store3->id);
+
+        $this->assertEquals(43.00, (float) $child1->total_amount);
+        $this->assertEquals(50.00, (float) $child2->total_amount);
+        $this->assertEquals(60.00, (float) $child3->total_amount);
+        $this->assertNotNull($child1->bakongTransaction);
+        $this->assertNotNull($child2->bakongTransaction);
+        $this->assertNotNull($child3->bakongTransaction);
+
+        $this->getJson('/api/v1/orders')->assertStatus(200)->assertJsonCount(1, 'data.data');
+        $this->getJson("/api/v1/orders/{$parentOrder->id}")
+            ->assertStatus(200)
+            ->assertJsonCount(3, 'data.children');
 
         $this->assertEquals('paid', $child1->fresh()->payment_status);
         $this->assertEquals('pending', $child2->fresh()->payment_status);

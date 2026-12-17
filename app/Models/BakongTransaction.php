@@ -38,9 +38,52 @@ class BakongTransaction extends Model
         ];
     }
 
+    protected static function booted(): void
+    {
+        static::updating(function (BakongTransaction $transaction): void {
+            $lockedFields = [
+                'bill_number',
+                'transaction_reference',
+                'amount',
+                'currency',
+                'khqr_payload',
+                'qr_md5',
+            ];
+
+            foreach ($lockedFields as $field) {
+                if ($transaction->isDirty($field)) {
+                    throw new \LogicException("Bakong transaction {$field} is locked after KHQR generation.");
+                }
+            }
+        });
+    }
+
+    public function toArray(): array
+    {
+        $array = parent::toArray();
+
+        // Never expose a scannable KHQR payload in API responses once paid, expired, or cancelled.
+        if (array_key_exists('khqr_payload', $array) && $this->payment_status !== 'pending') {
+            $array['khqr_payload'] = null;
+        }
+
+        return $array;
+    }
+
     public function store(): BelongsTo
     {
         return $this->belongsTo(Store::class);
+    }
+
+    public function isWithinLateRecoveryWindow(): bool
+    {
+        if (! $this->expires_at) {
+            return false;
+        }
+
+        $windowMinutes = max(1, (int) config('bakong.late_payment_recovery_window_minutes', 60));
+
+        return now()->lessThanOrEqualTo($this->expires_at->copy()->addMinutes($windowMinutes));
     }
 
     public function parentOrder(): BelongsTo
