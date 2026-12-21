@@ -17,7 +17,6 @@ class Payout extends Model
         'status',
         'payment_method',
         'payout_details',
-        'processed_by',
         'processed_at',
         'notes',
     ];
@@ -34,10 +33,5 @@ class Payout extends Model
     public function store(): BelongsTo
     {
         return $this->belongsTo(Store::class);
-    }
-
-    public function processor(): BelongsTo
-    {
-        return $this->belongsTo(User::class, 'processed_by');
     }
 }

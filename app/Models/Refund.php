@@ -20,7 +20,6 @@ class Refund extends Model
         'reason',
         'evidence',
         'status',
-        'store_response',
         'admin_notes',
         'processed_at',
     ];

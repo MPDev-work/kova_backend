@@ -16,7 +16,6 @@ class Dispute extends Model
         'user_id',
         'status',
         'customer_statement',
-        'store_statement',
         'admin_resolution',
         'resolved_by',
         'resolved_at',

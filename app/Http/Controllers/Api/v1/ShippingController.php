@@ -34,6 +34,17 @@ class ShippingController extends Controller
         return $this->successResponse($provinces);
     }
 
+    public function methods(): JsonResponse
+    {
+        $methods = ShippingMethod::where('is_active', true)
+            ->whereNull('store_id')
+            ->with(['rates' => fn ($q) => $q->where('is_active', true)])
+            ->orderBy('id')
+            ->get();
+
+        return $this->successResponse($methods);
+    }
+
     public function storeMethods(int $storeId, Request $request): JsonResponse
     {
         $store = Store::where('status', 'approved')->findOrFail($storeId);

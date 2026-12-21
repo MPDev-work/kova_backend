@@ -21,12 +21,14 @@ class Address extends Model
         'district',
         'commune',
         'postal_code',
+        'shipping_method_id',
         'is_default',
     ];
 
     protected function casts(): array
     {
         return [
+            'shipping_method_id' => 'integer',
             'is_default' => 'boolean',
         ];
     }
@@ -34,5 +36,10 @@ class Address extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function shippingMethod(): BelongsTo
+    {
+        return $this->belongsTo(ShippingMethod::class);
     }
 }

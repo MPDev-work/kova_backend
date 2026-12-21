@@ -155,11 +155,6 @@ class User extends Authenticatable
         return $this->hasOne(TelegramConnection::class);
     }
 
-    public function storeMemberships(): HasMany
-    {
-        return $this->hasMany(StoreMember::class);
-    }
-
     public function canUseTelegramBot(): bool
     {
         if ($this->isAdmin() || $this->isStoreOwner()) {
@@ -170,6 +165,6 @@ class User extends Authenticatable
             return true;
         }
 
-        return $this->storeMemberships()->where('is_active', true)->exists();
+        return false;
     }
 }

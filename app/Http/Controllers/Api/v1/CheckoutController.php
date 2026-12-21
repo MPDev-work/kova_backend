@@ -30,6 +30,7 @@ class CheckoutController extends Controller
             'payment_method' => ['required', 'string', 'in:bakong_khqr,cod'],
             'coupon_code' => ['nullable', 'string', 'max:50'],
             'notes' => ['nullable', 'string', 'max:500'],
+            'shipping_method_id' => ['nullable', 'integer', 'exists:shipping_methods,id'],
             'shipping_methods' => ['nullable', 'array'],
             'cart_item_ids' => ['nullable', 'array'],
             'cart_item_ids.*' => ['integer', 'min:1'],
@@ -55,7 +56,8 @@ class CheckoutController extends Controller
                 $validated['notes'] ?? null,
                 $validated['shipping_methods'] ?? [],
                 $cartItemIds,
-                $buyNowItem
+                $buyNowItem,
+                isset($validated['shipping_method_id']) ? (int) $validated['shipping_method_id'] : null
             );
 
             $session = $result['session'];
@@ -92,7 +94,8 @@ class CheckoutController extends Controller
             $validated['notes'] ?? null,
             $validated['shipping_methods'] ?? [],
             $cartItemIds,
-            $buyNowItem
+            $buyNowItem,
+            isset($validated['shipping_method_id']) ? (int) $validated['shipping_method_id'] : null
         );
 
         $childOrdersData = [];

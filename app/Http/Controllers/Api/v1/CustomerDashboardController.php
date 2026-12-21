@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\v1;
 use App\Http\Controllers\Controller;
 use App\Models\Order;
 use App\Models\Review;
+use App\Models\ShippingMethod;
 use App\Models\Store;
 use App\Models\SupportTicket;
 use App\Models\SupportTicketMessage;
@@ -15,12 +16,26 @@ use App\Services\Notification\PhoneNumberService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class CustomerDashboardController extends Controller
 {
+    private function addressShippingMethodEagerLoad(): array
+    {
+        return [
+            'shippingMethod' => fn ($q) => $q
+                ->select('id', 'store_id', 'name', 'description', 'calculation_type', 'base_cost', 'cost_per_kg', 'free_shipping_threshold', 'estimated_delivery_days', 'is_active')
+                ->with(['rates' => fn ($r) => $r->where('is_active', true)]),
+        ];
+    }
+
     public function addresses(Request $request): JsonResponse
     {
-        $addresses = $request->user()->addresses()->orderBy('is_default', 'desc')->get();
+        $addresses = $request->user()
+            ->addresses()
+            ->with($this->addressShippingMethodEagerLoad())
+            ->orderBy('is_default', 'desc')
+            ->get();
 
         return $this->successResponse($addresses);
     }
@@ -28,6 +43,7 @@ class CustomerDashboardController extends Controller
     public function storeAddress(Request $request): JsonResponse
     {
         $phoneService = app(PhoneNumberService::class);
+        $hasActiveMethods = ShippingMethod::where('is_active', true)->whereNull('store_id')->exists();
 
         $validated = $request->validate([
             'type' => ['nullable', 'string', 'in:shipping,billing,both'],
@@ -48,6 +64,11 @@ class CustomerDashboardController extends Controller
             'district' => ['nullable', 'string', 'max:100'],
             'commune' => ['nullable', 'string', 'max:100'],
             'postal_code' => ['nullable', 'string', 'max:20'],
+            'shipping_method_id' => [
+                $hasActiveMethods ? 'required' : 'nullable',
+                'integer',
+                Rule::exists('shipping_methods', 'id')->where(fn ($q) => $q->where('is_active', true)),
+            ],
             'is_default' => ['nullable', 'boolean'],
         ]);
 
@@ -60,6 +81,7 @@ class CustomerDashboardController extends Controller
         }
 
         $address = $user->addresses()->create($validated);
+        $address->load($this->addressShippingMethodEagerLoad());
 
         return $this->createdResponse($address, 'Address saved successfully.');
     }
@@ -69,6 +91,7 @@ class CustomerDashboardController extends Controller
         $user = $request->user();
         $address = $user->addresses()->findOrFail($id);
         $phoneService = app(PhoneNumberService::class);
+        $hasActiveMethods = ShippingMethod::where('is_active', true)->whereNull('store_id')->exists();
 
         $validated = $request->validate([
             'type' => ['nullable', 'string', 'in:shipping,billing,both'],
@@ -89,6 +112,11 @@ class CustomerDashboardController extends Controller
             'district' => ['nullable', 'string', 'max:100'],
             'commune' => ['nullable', 'string', 'max:100'],
             'postal_code' => ['nullable', 'string', 'max:20'],
+            'shipping_method_id' => [
+                $hasActiveMethods ? 'required' : 'nullable',
+                'integer',
+                Rule::exists('shipping_methods', 'id')->where(fn ($q) => $q->where('is_active', true)),
+            ],
             'is_default' => ['nullable', 'boolean'],
         ]);
 
@@ -100,7 +128,10 @@ class CustomerDashboardController extends Controller
 
         $address->update($validated);
 
-        return $this->successResponse($address->fresh(), 'Address updated successfully.');
+        return $this->successResponse(
+            $address->fresh()->load($this->addressShippingMethodEagerLoad()),
+            'Address updated successfully.'
+        );
     }
 
     public function setDefaultAddress(int $id, Request $request): JsonResponse
@@ -111,7 +142,10 @@ class CustomerDashboardController extends Controller
         $user->addresses()->update(['is_default' => false]);
         $address->update(['is_default' => true]);
 
-        return $this->successResponse($address->fresh(), 'Default address updated.');
+        return $this->successResponse(
+            $address->fresh()->load($this->addressShippingMethodEagerLoad()),
+            'Default address updated.'
+        );
     }
 
     public function deleteAddress(int $id, Request $request): JsonResponse

@@ -104,7 +104,8 @@ class OrderService
         ?string $notes = null,
         array $shippingMethodPreferences = [],
         ?array $cartItemIds = null,
-        ?array $buyNowItem = null
+        ?array $buyNowItem = null,
+        ?int $defaultShippingMethodId = null
     ): Order {
         $promotion = null;
         if (! empty($couponCode)) {
@@ -138,6 +139,7 @@ class OrderService
             $paymentMethod,
             $notes,
             $shippingMethodPreferences,
+            $defaultShippingMethodId,
             $province,
             $promotion,
             $cartItemIds,
@@ -255,7 +257,7 @@ class OrderService
                 $allItemsFreeShipping = count($processedItems) > 0
                     && collect($processedItems)->every(fn ($pItem) => (bool) $pItem['product']->free_shipping);
 
-                $shippingMethodId = $shippingMethodPreferences[$store->id] ?? null;
+                $shippingMethodId = $shippingMethodPreferences[$store->id] ?? $defaultShippingMethodId;
                 $shippingInfo = $this->shippingService->calculateStoreShipping(
                     $store,
                     $shippingMethodId,
@@ -418,7 +420,8 @@ class OrderService
         ?string $notes = null,
         array $shippingMethodPreferences = [],
         ?array $cartItemIds = null,
-        ?array $buyNowItem = null
+        ?array $buyNowItem = null,
+        ?int $defaultShippingMethodId = null
     ): array {
         $promotion = null;
         if (! empty($couponCode)) {
@@ -452,6 +455,7 @@ class OrderService
             $couponCode,
             $notes,
             $shippingMethodPreferences,
+            $defaultShippingMethodId,
             $province,
             $promotion,
             $cartItemIds,
@@ -564,7 +568,7 @@ class OrderService
                     ];
                 }
 
-                $shippingMethodId = $shippingMethodPreferences[$store->id] ?? null;
+                $shippingMethodId = $shippingMethodPreferences[$store->id] ?? $defaultShippingMethodId;
                 $shippingInfo = $this->shippingService->calculateStoreShipping(
                     $store,
                     $shippingMethodId,

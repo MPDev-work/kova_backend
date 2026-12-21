@@ -23,7 +23,7 @@ class StoreProfileController extends Controller
             return $this->errorResponse('No store found for your account.', null, 404);
         }
 
-        return $this->successResponse($store->load(['paymentConfiguration', 'bakongAccount', 'settings']));
+        return $this->successResponse($store->load(['paymentConfiguration', 'bakongAccount']));
     }
 
     public function update(Request $request): JsonResponse
@@ -44,7 +44,6 @@ class StoreProfileController extends Controller
             'phone' => ['nullable', 'string', 'max:20'],
             'email' => ['nullable', 'email', 'max:255'],
             'social_links' => ['nullable', 'array'],
-            'operating_hours' => ['nullable', 'array'],
             'announcements' => ['nullable', 'string', 'max:1000'],
             'policies' => ['nullable', 'string', 'max:5000'],
         ]);
@@ -131,23 +130,5 @@ class StoreProfileController extends Controller
             'logo' => $store->logo,
             'banner' => $store->banner,
         ], 'Image uploaded successfully.');
-    }
-
-    public function updateSettings(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'settings' => ['required', 'array'],
-        ]);
-
-        $store = $request->user()->store;
-
-        foreach ($validated['settings'] as $key => $value) {
-            $store->settings()->updateOrCreate(
-                ['key' => $key],
-                ['value' => is_array($value) ? json_encode($value) : (string) $value]
-            );
-        }
-
-        return $this->successResponse($store->settings, 'Store settings updated.');
     }
 }

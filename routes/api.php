@@ -145,6 +145,7 @@ Route::prefix('v1')->group(function () {
 
     Route::prefix('shipping')->group(function () {
         Route::get('provinces', [ShippingController::class, 'provinces']);
+        Route::get('methods', [ShippingController::class, 'methods']);
         Route::get('stores/{storeId}/methods', [ShippingController::class, 'storeMethods']);
     });
 
@@ -255,7 +256,6 @@ Route::prefix('v1')->group(function () {
                 Route::get('profile', [StoreProfileController::class, 'show']);
                 Route::put('profile', [StoreProfileController::class, 'update']);
                 Route::post('branding', [StoreProfileController::class, 'updateBranding']);
-                Route::put('settings', [StoreProfileController::class, 'updateSettings']);
                 Route::get('dashboard', [StoreAnalyticsController::class, 'dashboard']);
 
                 Route::prefix('products')->group(function () {

@@ -29,7 +29,6 @@ class Store extends Model
         'phone',
         'email',
         'social_links',
-        'operating_hours',
         'status',
         'is_verified',
         'announcements',
@@ -41,7 +40,6 @@ class Store extends Model
     {
         return [
             'social_links' => 'array',
-            'operating_hours' => 'array',
             'is_verified' => 'boolean',
             'commission_rate' => 'decimal:2',
         ];
@@ -50,16 +48,6 @@ class Store extends Model
     public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'user_id');
-    }
-
-    public function settings(): HasMany
-    {
-        return $this->hasMany(StoreSetting::class);
-    }
-
-    public function members(): HasMany
-    {
-        return $this->hasMany(StoreMember::class);
     }
 
     public function products(): HasMany
@@ -90,11 +78,6 @@ class Store extends Model
     public function shippingMethods(): HasMany
     {
         return $this->hasMany(ShippingMethod::class);
-    }
-
-    public function shippingZones(): HasMany
-    {
-        return $this->hasMany(ShippingZone::class);
     }
 
     public function promotions(): HasMany

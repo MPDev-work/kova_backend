@@ -528,35 +528,18 @@ class TelegramNotificationService
 
     protected function resolveStoreChatIds(int $storeId, int $ownerUserId): array
     {
-        $memberUserIds = DB::table('store_members')
-            ->where('store_id', $storeId)
-            ->where('is_active', true)
-            ->pluck('user_id')
-            ->map(fn ($id) => (int) $id)
+        if (! $ownerUserId) {
+            return [];
+        }
+
+        $chatIds = TelegramConnection::active()
+            ->where('role_scope', TelegramConnection::ROLE_SELLER)
+            ->where('user_id', $ownerUserId)
+            ->whereHas('user', fn ($q) => $q->where('status', 'active'))
+            ->pluck('chat_id')
+            ->filter()
+            ->map(fn ($id) => (string) $id)
             ->all();
-
-        $recipientUserIds = array_values(array_unique(array_filter(array_merge([$ownerUserId], $memberUserIds))));
-
-        $chatIds = [];
-        if (! empty($recipientUserIds)) {
-            $chatIds = TelegramConnection::active()
-                ->where('role_scope', TelegramConnection::ROLE_SELLER)
-                ->whereIn('user_id', $recipientUserIds)
-                ->whereHas('user', fn ($q) => $q->where('status', 'active'))
-                ->pluck('chat_id')
-                ->filter()
-                ->map(fn ($id) => (string) $id)
-                ->all();
-        }
-
-        $legacyStoreChatId = trim((string) DB::table('store_settings')
-            ->where('store_id', $storeId)
-            ->where('key', 'telegram_chat_id')
-            ->value('value'));
-
-        if ($legacyStoreChatId !== '' && ! TelegramConnection::where('chat_id', $legacyStoreChatId)->where('is_active', true)->exists()) {
-            $chatIds[] = $legacyStoreChatId;
-        }
 
         return array_values(array_unique($chatIds));
     }

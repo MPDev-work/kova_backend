@@ -13,9 +13,6 @@ class ShippingRate extends Model
     protected $fillable = [
         'shipping_method_id',
         'province',
-        'district',
-        'commune',
-        'postal_code',
         'rate',
         'is_active',
     ];

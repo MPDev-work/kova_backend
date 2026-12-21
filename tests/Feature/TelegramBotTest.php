@@ -415,10 +415,9 @@ class TelegramBotTest extends TestCase
 
         $childOrder = Order::where('store_id', $store->id)->firstOrFail();
 
-        // Inactive connection with same chat_id must not block explicit store_settings fallback
+        // Inactive Telegram connection must not receive store order alerts
         TelegramConnection::where('user_id', $seller->id)->update(['is_active' => false]);
-        $store->settings()->create(['key' => 'telegram_chat_id', 'value' => '444555']);
 
-        $this->assertTrue(app(TelegramNotificationService::class)->notifyStoreNewOrder($childOrder->fresh()));
+        $this->assertFalse(app(TelegramNotificationService::class)->notifyStoreNewOrder($childOrder->fresh()));
     }
 }

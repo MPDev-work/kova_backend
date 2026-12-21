@@ -15,7 +15,6 @@ class StoreApplication extends Model
         'store_name',
         'store_description',
         'store_logo',
-        'store_banner',
         'store_address',
         'province',
         'district',
