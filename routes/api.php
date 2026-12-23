@@ -34,7 +34,6 @@ use App\Http\Controllers\Api\v1\StoreOwner\StoreBakongController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreFollowerController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreInventoryController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreOrderController;
-use App\Http\Controllers\Api\v1\StoreOwner\StorePayoutController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreProductController;
 use App\Http\Controllers\Api\v1\StoreOwner\StoreProfileController;
 use App\Http\Controllers\Api\v1\StoreOwner\StorePromotionController;
@@ -292,11 +291,6 @@ Route::prefix('v1')->group(function () {
                     Route::post('/', [StorePromotionController::class, 'store']);
                     Route::put('{id}', [StorePromotionController::class, 'update']);
                     Route::delete('{id}', [StorePromotionController::class, 'destroy']);
-                });
-
-                Route::prefix('payouts')->group(function () {
-                    Route::get('/', [StorePayoutController::class, 'index']);
-                    Route::post('/', [StorePayoutController::class, 'requestPayout']);
                 });
 
                 Route::get('reviews', [StoreReviewController::class, 'index']);

@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Commission;
 use App\Models\Order;
 use App\Models\OrderItem;
-use App\Models\Payout;
 use App\Models\Product;
 use App\Services\Analytics\DashboardDateRangeService;
 use Carbon\Carbon;
@@ -53,28 +52,10 @@ class StoreAnalyticsController extends Controller
             $platformCommission = (float) ($commSums?->platform_commission ?? 0);
             $netEarnings = (float) ($commSums?->net_earnings ?? 0);
 
-            $payoutSums = $this->dateRangeService->apply(
-                Payout::where('store_id', $storeId),
-                $from,
-                $to
-            )->selectRaw("
-                COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END), 0) as paid_payouts,
-                COALESCE(SUM(CASE WHEN status IN ('requested', 'processing') THEN amount ELSE 0 END), 0) as pending_payouts
-            ")->first();
-            $paidPayouts = (float) ($payoutSums?->paid_payouts ?? 0);
-            $pendingPayouts = (float) ($payoutSums?->pending_payouts ?? 0);
-            $availableBalance = max(0, round($netEarnings - $paidPayouts - $pendingPayouts, 2));
+            $availableBalance = max(0, round($netEarnings, 2));
 
             $lifetimeNet = (float) Commission::where('store_id', $storeId)->sum('net_store_amount');
-            $lifetimePayoutSums = Payout::where('store_id', $storeId)
-                ->selectRaw("
-                    COALESCE(SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END), 0) as paid_payouts,
-                    COALESCE(SUM(CASE WHEN status IN ('requested', 'processing') THEN amount ELSE 0 END), 0) as pending_payouts
-                ")
-                ->first();
-            $lifetimePaid = (float) ($lifetimePayoutSums?->paid_payouts ?? 0);
-            $lifetimePending = (float) ($lifetimePayoutSums?->pending_payouts ?? 0);
-            $lifetimeAvailableBalance = max(0, round($lifetimeNet - $lifetimePaid - $lifetimePending, 2));
+            $lifetimeAvailableBalance = max(0, round($lifetimeNet, 2));
 
             $orderQuery = $this->dateRangeService->apply(
                 Order::where('store_id', $storeId)->children(),
@@ -235,8 +216,6 @@ class StoreAnalyticsController extends Controller
                     'net_earnings' => round($netEarnings, 2),
                     'available_balance' => $availableBalance,
                     'lifetime_available_balance' => $lifetimeAvailableBalance,
-                    'paid_payouts' => round($paidPayouts, 2),
-                    'pending_payouts' => round($pendingPayouts, 2),
                 ],
                 'orders' => [
                     'total' => $totalOrders,

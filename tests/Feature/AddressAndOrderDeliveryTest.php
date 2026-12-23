@@ -37,7 +37,7 @@ class AddressAndOrderDeliveryTest extends TestCase
         $this->assertFalse(Schema::hasTable('store_settings'));
 
         $this->assertFalse(Schema::hasColumn('disputes', 'store_statement'));
-        $this->assertFalse(Schema::hasColumn('payouts', 'processed_by'));
+        $this->assertFalse(Schema::hasTable('payouts'));
         $this->assertFalse(Schema::hasColumn('refunds', 'store_response'));
         $this->assertFalse(Schema::hasColumn('store_applications', 'store_banner'));
         $this->assertFalse(Schema::hasColumn('stores', 'operating_hours'));

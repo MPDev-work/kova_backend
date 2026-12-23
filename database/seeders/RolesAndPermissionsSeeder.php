@@ -34,7 +34,7 @@ class RolesAndPermissionsSeeder extends Seeder
             ['slug' => 'manage-users', 'name' => 'Manage Users', 'group' => 'admin'],
             ['slug' => 'manage-categories', 'name' => 'Manage Global Categories', 'group' => 'admin'],
             ['slug' => 'manage-brands', 'name' => 'Manage Global Brands', 'group' => 'admin'],
-            ['slug' => 'manage-commissions', 'name' => 'Manage Commissions & Payouts', 'group' => 'admin'],
+            ['slug' => 'manage-commissions', 'name' => 'Manage Commissions', 'group' => 'admin'],
             ['slug' => 'view-admin-reports', 'name' => 'View Admin Reports & Audit Logs', 'group' => 'admin'],
             ['slug' => 'manage-disputes', 'name' => 'Manage Customer & Store Disputes', 'group' => 'admin'],
 

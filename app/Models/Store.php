@@ -90,11 +90,6 @@ class Store extends Model
         return $this->hasMany(Commission::class);
     }
 
-    public function payouts(): HasMany
-    {
-        return $this->hasMany(Payout::class);
-    }
-
     public function refunds(): HasMany
     {
         return $this->hasMany(Refund::class);

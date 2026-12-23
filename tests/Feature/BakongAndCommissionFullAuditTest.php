@@ -332,7 +332,7 @@ class BakongAndCommissionFullAuditTest extends TestCase
         $this->assertEquals('expired', $expiredTx->fresh()->payment_status);
     }
 
-    public function test_commission_hierarchy_decimal_precision_payout_and_refund_ledger(): void
+    public function test_commission_hierarchy_decimal_precision_and_refund_ledger(): void
     {
         $owner = User::factory()->create();
         $owner->roles()->attach(Role::where('slug', 'store_owner')->first()->id);
@@ -406,11 +406,9 @@ class BakongAndCommissionFullAuditTest extends TestCase
         $this->assertEquals('28.33', $lastTx->balance_after);
 
         Sanctum::actingAs($owner);
-        $this->postJson('/api/v1/store-owner/payouts', ['amount' => 50.00])->assertStatus(422);
-        $this->postJson('/api/v1/store-owner/payouts', ['amount' => 20.00])->assertStatus(201);
-        $this->getJson('/api/v1/store-owner/payouts')->assertStatus(200)->assertJsonCount(1, 'data.data');
+        $this->getJson('/api/v1/store-owner/payouts')->assertStatus(404);
 
-        $this->assertEquals('8.33', app(CommissionService::class)->getStoreLedgerBalance($store->id));
+        $this->assertEquals('28.33', app(CommissionService::class)->getStoreLedgerBalance($store->id));
 
         $refund = Refund::create([
             'store_id' => $store->id,
