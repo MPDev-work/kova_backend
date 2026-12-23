@@ -143,7 +143,7 @@ class ProductVariantsAndCatalogFlowTest extends TestCase
         $product = Product::with(['variants', 'attributes'])->findOrFail($productData['id']);
 
         $this->assertNotEmpty($product->sku);
-        $this->assertSame("{$store->id}-PD-001", $product->sku);
+        $this->assertSame("{$store->slug}-PD-001", $product->sku);
         $this->assertEquals(12, $product->stock_quantity);
         $this->assertEquals(899.00, (float) $product->regular_price);
         $this->assertEquals(799.00, (float) $product->discount_price);
@@ -466,8 +466,8 @@ class ProductVariantsAndCatalogFlowTest extends TestCase
             'status' => 'published',
         ])->assertStatus(201);
 
-        $this->assertSame("{$store->id}-PD-001", $first->json('data.sku'));
-        $this->assertSame("{$store->id}-PD-002", $second->json('data.sku'));
+        $this->assertSame("{$store->slug}-PD-001", $first->json('data.sku'));
+        $this->assertSame("{$store->slug}-PD-002", $second->json('data.sku'));
     }
 
     public function test_converting_standard_product_to_variant_deletes_old_standard_images_from_cloud(): void
@@ -512,7 +512,7 @@ class ProductVariantsAndCatalogFlowTest extends TestCase
             'store_id' => $store->id,
             'name' => 'Standard Tee',
             'slug' => 'standard-tee',
-            'sku' => "{$store->id}-PD-001",
+            'sku' => "{$store->slug}-PD-001",
             'regular_price' => 20.00,
             'stock_quantity' => 10,
             'status' => 'published',

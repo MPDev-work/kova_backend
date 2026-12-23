@@ -156,7 +156,7 @@ class StoreProductController extends Controller
 
         $productSku = trim((string) ($validated['sku'] ?? ''));
         if ($productSku === '') {
-            $productSku = $this->skuGenerator->generateProductSku($validated['name'], (int) $store->id);
+            $productSku = $this->skuGenerator->generateProductSku($validated['name'], (int) $store->id, $store->slug);
         }
 
         $sanitizedSpecs = $this->sanitizeSpecifications($validated['specifications'] ?? null);
@@ -444,7 +444,8 @@ class StoreProductController extends Controller
                 if ($trimmedSku === '') {
                     $updateData['sku'] = $product->sku ?: $this->skuGenerator->generateProductSku(
                         $updateData['name'] ?? $product->name,
-                        (int) $store->id
+                        (int) $store->id,
+                        $store->slug
                     );
                 } else {
                     $updateData['sku'] = $trimmedSku;

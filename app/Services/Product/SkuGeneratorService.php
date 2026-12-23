@@ -4,6 +4,7 @@ namespace App\Services\Product;
 
 use App\Models\Product;
 use App\Models\ProductVariant;
+use App\Models\Store;
 use Illuminate\Support\Str;
 
 class SkuGeneratorService
@@ -28,13 +29,23 @@ class SkuGeneratorService
         'titanium' => 'TIT',
     ];
 
-    public function generateProductSku(string $productName, int $storeId): string
+    public function generateProductSku(string $productName, int $storeId, ?string $storeSlug = null): string
     {
+        $rawPrefix = trim((string) ($storeSlug ?? ''));
+        if ($rawPrefix === '') {
+            $rawPrefix = trim((string) (Store::withTrashed()->whereKey($storeId)->value('slug') ?? ''));
+        }
+        $sanitized = (string) preg_replace('/[^A-Za-z0-9\-]/', '', Str::ascii($rawPrefix));
+        $prefix = Str::limit($sanitized, 80, '');
+        if ($prefix === '') {
+            $prefix = (string) $storeId;
+        }
+
         $order = Product::withTrashed()->where('store_id', $storeId)->count() + 1;
 
         do {
             $padded = str_pad((string) $order, 3, '0', STR_PAD_LEFT);
-            $candidate = "{$storeId}-PD-{$padded}";
+            $candidate = "{$prefix}-PD-{$padded}";
             $order++;
         } while (Product::withTrashed()->where('sku', $candidate)->exists());
 
@@ -78,7 +89,7 @@ class SkuGeneratorService
             $codes[] = strtoupper(Str::random(4));
         }
 
-        $baseProduct = strtoupper((string) preg_replace('/[^A-Za-z0-9\-]/', '', Str::ascii($productSku)));
+        $baseProduct = (string) preg_replace('/[^A-Za-z0-9\-]/', '', Str::ascii($productSku));
         if ($baseProduct === '') {
             $baseProduct = 'PRD';
         }
