@@ -22,7 +22,7 @@ class StoreOrderController extends Controller
 
         $query = Order::where('store_id', $store->id)
             ->children()
-            ->with(['parent:id,order_number', 'items.variant', 'bakongTransaction']);
+            ->with(['parent:id,order_number', 'user:id,name,email,avatar,created_at', 'items.variant', 'items.product.primaryImage', 'bakongTransaction']);
 
         if ($request->filled('status')) {
             $query->where('status', $request->input('status'));
@@ -45,7 +45,29 @@ class StoreOrderController extends Controller
 
         $perPage = min(max((int) $request->input('per_page', 15), 1), 100);
         $orders = $query->latest()->paginate($perPage);
-        $orders->getCollection()->transform(fn (Order $ord) => $this->syncDisplayOrderNumber($ord));
+
+        $userIds = $orders->getCollection()
+            ->pluck('user_id')
+            ->filter()
+            ->unique()
+            ->values();
+        $customerOrderCounts = $userIds->isNotEmpty()
+            ? Order::where('store_id', $store->id)
+                ->children()
+                ->whereIn('user_id', $userIds)
+                ->selectRaw('user_id, COUNT(*) as aggregate')
+                ->groupBy('user_id')
+                ->pluck('aggregate', 'user_id')
+            : collect();
+
+        $orders->getCollection()->transform(function (Order $ord) use ($customerOrderCounts) {
+            $ord->setAttribute(
+                'customer_orders_count',
+                $ord->user_id ? (int) ($customerOrderCounts[$ord->user_id] ?? 1) : null
+            );
+
+            return $this->syncDisplayOrderNumber($ord);
+        });
 
         return $this->successResponse($orders);
     }
@@ -56,8 +78,15 @@ class StoreOrderController extends Controller
 
         $order = Order::where('store_id', $store->id)
             ->children()
-            ->with(['parent:id,order_number', 'items.variant', 'statusHistories', 'bakongTransaction', 'commission'])
+            ->with(['parent:id,order_number', 'user:id,name,email,avatar,created_at', 'items.variant', 'items.product.primaryImage', 'statusHistories', 'bakongTransaction', 'commission'])
             ->findOrFail($id);
+
+        $order->setAttribute(
+            'customer_orders_count',
+            $order->user_id
+                ? (int) Order::where('store_id', $store->id)->children()->where('user_id', $order->user_id)->count()
+                : null
+        );
 
         return $this->successResponse($this->syncDisplayOrderNumber($order));
     }
@@ -67,7 +96,6 @@ class StoreOrderController extends Controller
         $validated = $request->validate([
             'status' => ['required', 'string', 'in:processing,shipped,delivered,completed,cancelled'],
             'tracking_number' => ['nullable', 'string', 'max:100'],
-            'shipping_carrier' => ['nullable', 'string', 'max:100'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
@@ -90,9 +118,6 @@ class StoreOrderController extends Controller
             if (! empty($validated['tracking_number'])) {
                 $order->tracking_number = $validated['tracking_number'];
             }
-            if (! empty($validated['shipping_carrier'])) {
-                $order->shipping_carrier = $validated['shipping_carrier'];
-            }
             $order->save();
 
             OrderStatusHistory::create([
@@ -107,7 +132,13 @@ class StoreOrderController extends Controller
 
         AuditLog::log('order_status_updated', Order::class, $order->id, $store->id, ['status' => $oldStatus], ['status' => $order->status], $request->user()->id);
 
-        $order->loadMissing('parent:id,order_number');
+        $order->loadMissing(['parent:id,order_number', 'user:id,name,email,avatar,created_at', 'items.variant', 'items.product.primaryImage']);
+        $order->setAttribute(
+            'customer_orders_count',
+            $order->user_id
+                ? (int) Order::where('store_id', $store->id)->children()->where('user_id', $order->user_id)->count()
+                : null
+        );
 
         return $this->successResponse($this->syncDisplayOrderNumber($order), 'Order status updated successfully.');
     }
