@@ -26,7 +26,7 @@ class StoreAnalyticsController extends Controller
         $storeId = $store->id;
 
         $range = $this->dateRangeService->resolve($request, 'all');
-        $cacheKey = 'store_dashboard:v2:'.$storeId.':'.md5(json_encode([
+        $cacheKey = 'store_dashboard:v3:'.$storeId.':'.md5(json_encode([
             'key' => $range['key'],
             'start' => $range['start_date'],
             'end' => $range['end_date'],
@@ -185,7 +185,7 @@ class StoreAnalyticsController extends Controller
                 }
             }
 
-            $buckets = $this->dateRangeService->buildBuckets($from, $to, $earliestAt);
+            $buckets = $this->dateRangeService->buildBuckets($from, $to, $earliestAt, $range['key']);
             $commRows = (clone $commQuery)
                 ->select('gross_amount', 'net_store_amount', 'created_at')
                 ->orderBy('created_at')

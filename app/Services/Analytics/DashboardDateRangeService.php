@@ -12,7 +12,7 @@ class DashboardDateRangeService
     public function resolve(Request $request, string $default = 'all'): array
     {
         $validated = $request->validate([
-            'range' => ['nullable', 'string', 'in:today,7d,30d,ytd,all,custom'],
+            'range' => ['nullable', 'string', 'in:today,7d,30d,year,ytd,all,custom'],
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date', 'after_or_equal:start_date'],
         ]);
@@ -78,6 +78,15 @@ class DashboardDateRangeService
                 'label' => 'Last 30 days',
                 'is_filtered' => true,
             ],
+            'year' => [
+                'key' => 'year',
+                'from' => $now->copy()->startOfYear(),
+                'to' => $now->copy()->endOfYear(),
+                'start_date' => $now->copy()->startOfYear()->toDateString(),
+                'end_date' => $now->copy()->endOfYear()->toDateString(),
+                'label' => 'This year',
+                'is_filtered' => true,
+            ],
             'ytd' => [
                 'key' => 'ytd',
                 'from' => $now->copy()->startOfYear(),
@@ -112,7 +121,7 @@ class DashboardDateRangeService
         return $query;
     }
 
-    public function buildBuckets(?Carbon $from, ?Carbon $to, ?Carbon $earliestAt = null): array
+    public function buildBuckets(?Carbon $from, ?Carbon $to, ?Carbon $earliestAt = null, ?string $rangeKey = null): array
     {
         $now = Carbon::now();
         $start = $from
@@ -124,8 +133,27 @@ class DashboardDateRangeService
             $end = $start->copy()->endOfDay();
         }
 
-        $totalDays = (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1;
         $buckets = [];
+
+        if ($rangeKey === 'year') {
+            $year = $start->year;
+            $tz = $start->getTimezone();
+            for ($month = 1; $month <= 12; $month++) {
+                $bStart = Carbon::create($year, $month, 1, 0, 0, 0, $tz)->startOfMonth();
+                $bEnd = $bStart->copy()->endOfMonth();
+                $buckets[] = [
+                    'label' => $bStart->format('M'),
+                    'start' => $bStart,
+                    'end' => $bEnd,
+                    'primary' => 0.0,
+                    'secondary' => 0.0,
+                ];
+            }
+
+            return $buckets;
+        }
+
+        $totalDays = (int) $start->copy()->startOfDay()->diffInDays($end->copy()->startOfDay()) + 1;
 
         if ($totalDays <= 1) {
             $dayStart = $start->copy()->startOfDay();
@@ -147,7 +175,7 @@ class DashboardDateRangeService
             return $buckets;
         }
 
-        if ($totalDays <= 10) {
+        if ($totalDays <= 31) {
             $cursor = $start->copy()->startOfDay();
             for ($i = 0; $i < $totalDays; $i++) {
                 $bStart = $cursor->copy()->startOfDay();
@@ -165,7 +193,7 @@ class DashboardDateRangeService
             return $buckets;
         }
 
-        $bucketCount = 8;
+        $bucketCount = 12;
         $totalSeconds = max(1, $end->timestamp - $start->timestamp);
         $stepSeconds = $totalSeconds / $bucketCount;
         $spansMultipleYears = $start->year !== $end->year;
@@ -177,7 +205,7 @@ class DashboardDateRangeService
                 : Carbon::createFromTimestamp((int) floor($start->timestamp + ($stepSeconds * ($i + 1))) - 1, $start->getTimezone());
 
             $label = $totalDays > 120
-                ? ($spansMultipleYears ? $bEnd->format('M Y') : $bEnd->format('M d'))
+                ? ($spansMultipleYears ? $bEnd->format('M Y') : $bEnd->format('M'))
                 : $bEnd->format('d M');
 
             $buckets[] = [

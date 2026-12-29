@@ -26,7 +26,7 @@ class AdminDashboardController extends Controller
     public function index(Request $request): JsonResponse
     {
         $range = $this->dateRangeService->resolve($request, 'all');
-        $cacheKey = 'admin_dashboard:v2:'.md5(json_encode([
+        $cacheKey = 'admin_dashboard:v3:'.md5(json_encode([
             'key' => $range['key'],
             'start' => $range['start_date'],
             'end' => $range['end_date'],
@@ -136,7 +136,7 @@ class AdminDashboardController extends Controller
                 }
             }
 
-            $buckets = $this->dateRangeService->buildBuckets($from, $to, $earliestAt);
+            $buckets = $this->dateRangeService->buildBuckets($from, $to, $earliestAt, $range['key']);
 
             $paidOrders = (clone $paidOrderQuery)->select('total_amount', 'created_at')->orderBy('created_at')->get();
             foreach ($paidOrders as $ord) {
