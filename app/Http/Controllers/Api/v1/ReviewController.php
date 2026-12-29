@@ -23,9 +23,22 @@ class ReviewController extends Controller
 
         $reviews = Review::where('product_id', $productId)
             ->where('status', 'approved')
-            ->with(['user:id,name,avatar', 'images'])
+            ->with(['user:id,name,avatar,privacy_preferences', 'images'])
             ->latest()
             ->paginate($perPage);
+
+        $reviews->getCollection()->transform(function (Review $review): Review {
+            if ($review->user) {
+                $showPublicName = $review->user->allowsPublicReviewName();
+                $review->user->makeHidden(['privacy_preferences', 'notification_preferences']);
+                if (! $showPublicName) {
+                    $review->user->setAttribute('name', 'Kova Shopper');
+                    $review->user->setAttribute('avatar', null);
+                }
+            }
+
+            return $review;
+        });
 
         $stats = [
             'total_reviews' => Review::where('product_id', $productId)->where('status', 'approved')->count(),

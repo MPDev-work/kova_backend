@@ -37,10 +37,69 @@ class UserController extends Controller
             'avatar' => $user->avatar,
             'email_verified_at' => $user->email_verified_at,
             'phone_verified_at' => $user->phone_verified_at,
+            'created_at' => $user->created_at,
+            'notification_preferences' => $user->resolvedNotificationPreferences(),
+            'privacy_preferences' => $user->resolvedPrivacyPreferences(),
             'roles' => $user->roles->pluck('slug'),
             'store' => $user->store,
             'addresses' => $user->addresses,
         ]);
+    }
+
+    public function preferences(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        return $this->successResponse([
+            'notification_preferences' => $user->resolvedNotificationPreferences(),
+            'privacy_preferences' => $user->resolvedPrivacyPreferences(),
+        ]);
+    }
+
+    public function updatePreferences(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $validated = $request->validate([
+            'notification_preferences' => ['sometimes', 'array'],
+            'notification_preferences.order_updates' => ['sometimes', 'boolean'],
+            'notification_preferences.payment_receipts' => ['sometimes', 'boolean'],
+            'notification_preferences.chat_messages' => ['sometimes', 'boolean'],
+            'notification_preferences.store_promotions' => ['sometimes', 'boolean'],
+            'notification_preferences.wishlist_price_drops' => ['sometimes', 'boolean'],
+            'notification_preferences.live_toast_alerts' => ['sometimes', 'boolean'],
+            'privacy_preferences' => ['sometimes', 'array'],
+            'privacy_preferences.personalized_recs' => ['sometimes', 'boolean'],
+            'privacy_preferences.share_reviews_publicly' => ['sometimes', 'boolean'],
+            'privacy_preferences.browsing_history' => ['sometimes', 'boolean'],
+        ]);
+
+        if (isset($validated['notification_preferences'])) {
+            $mergedNotif = $user->resolvedNotificationPreferences();
+            foreach ($validated['notification_preferences'] as $key => $value) {
+                if (array_key_exists($key, User::DEFAULT_NOTIFICATION_PREFERENCES)) {
+                    $mergedNotif[$key] = (bool) $value;
+                }
+            }
+            $user->notification_preferences = $mergedNotif;
+        }
+
+        if (isset($validated['privacy_preferences'])) {
+            $mergedPrivacy = $user->resolvedPrivacyPreferences();
+            foreach ($validated['privacy_preferences'] as $key => $value) {
+                if (array_key_exists($key, User::DEFAULT_PRIVACY_PREFERENCES)) {
+                    $mergedPrivacy[$key] = (bool) $value;
+                }
+            }
+            $user->privacy_preferences = $mergedPrivacy;
+        }
+
+        $user->save();
+
+        return $this->successResponse([
+            'notification_preferences' => $user->resolvedNotificationPreferences(),
+            'privacy_preferences' => $user->resolvedPrivacyPreferences(),
+        ], 'Preferences saved.');
     }
 
     public function updateProfile(Request $request): JsonResponse

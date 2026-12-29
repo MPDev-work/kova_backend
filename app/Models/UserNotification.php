@@ -34,6 +34,14 @@ class UserNotification extends Model
         return $this->belongsTo(User::class);
     }
 
+    public const TYPE_PREFERENCE_MAP = [
+        'order' => 'order_updates',
+        'payment' => 'payment_receipts',
+        'message' => 'chat_messages',
+        'promotion' => 'store_promotions',
+        'price_drop' => 'wishlist_price_drops',
+    ];
+
     public static function notifyUser(
         int $userId,
         string $type,
@@ -41,8 +49,17 @@ class UserNotification extends Model
         ?string $body = null,
         ?string $actionUrl = null,
         ?string $avatarUrl = null,
-        ?array $data = null
-    ): self {
+        ?array $data = null,
+        ?string $preferenceKey = null
+    ): ?self {
+        $resolvedPrefKey = $preferenceKey ?? (self::TYPE_PREFERENCE_MAP[$type] ?? null);
+        if ($resolvedPrefKey !== null) {
+            $recipient = User::select(['id', 'notification_preferences'])->find($userId);
+            if ($recipient && ! $recipient->allowsNotification($resolvedPrefKey)) {
+                return null;
+            }
+        }
+
         return self::create([
             'user_id' => $userId,
             'type' => $type,

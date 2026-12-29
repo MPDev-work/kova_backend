@@ -175,6 +175,8 @@ Route::prefix('v1')->group(function () {
         Route::prefix('users')->group(function () {
             Route::get('profile', [UserController::class, 'profile']);
             Route::put('profile', [UserController::class, 'updateProfile']);
+            Route::get('preferences', [UserController::class, 'preferences']);
+            Route::put('preferences', [UserController::class, 'updatePreferences']);
             Route::post('avatar', [UserController::class, 'updateAvatar']);
             Route::post('change-password', [UserController::class, 'changePassword']);
             Route::post('verify/send', [UserController::class, 'sendVerificationCode'])->middleware('throttle:10,1');

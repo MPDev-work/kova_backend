@@ -9,6 +9,7 @@ use App\Models\CheckoutSession;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\PaymentTransaction;
+use App\Models\UserNotification;
 use App\Services\Commission\CommissionService;
 use App\Services\Notification\TelegramNotificationService;
 use App\Services\Order\OrderService;
@@ -167,6 +168,30 @@ class BakongTransactionService
                     $freshOrder = Order::with(['store.owner', 'parent', 'items'])->find($childOrderId);
                     if ($freshOrder) {
                         $this->notificationService->notifyOrderPaid($freshOrder);
+
+                        if ($freshOrder->user_id) {
+                            $parentNumber = $freshOrder->parent?->order_number
+                                ?? preg_replace('/-S\d+$/', '', (string) $freshOrder->order_number);
+                            $amount = number_format((float) $freshOrder->total_amount, 2);
+                            $storeName = $freshOrder->store?->name ?? 'Kova Store';
+
+                            UserNotification::notifyUser(
+                                (int) $freshOrder->user_id,
+                                'payment',
+                                "Payment confirmed for #{$parentNumber}",
+                                "\${$amount} paid via Bakong KHQR · {$storeName}",
+                                "/account/orders?order={$parentNumber}",
+                                $freshOrder->store?->logo,
+                                [
+                                    'order_id' => $freshOrder->parent_id ?? $freshOrder->id,
+                                    'order_number' => $parentNumber,
+                                    'store_id' => $freshOrder->store_id,
+                                    'total_amount' => (float) $freshOrder->total_amount,
+                                    'payment_method' => 'bakong_khqr',
+                                    'sender_name' => $storeName,
+                                ]
+                            );
+                        }
                     }
                 });
             }

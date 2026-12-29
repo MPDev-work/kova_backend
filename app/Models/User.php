@@ -16,6 +16,21 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, Notifiable, SoftDeletes;
 
+    public const DEFAULT_NOTIFICATION_PREFERENCES = [
+        'order_updates' => true,
+        'payment_receipts' => true,
+        'chat_messages' => true,
+        'store_promotions' => true,
+        'wishlist_price_drops' => true,
+        'live_toast_alerts' => true,
+    ];
+
+    public const DEFAULT_PRIVACY_PREFERENCES = [
+        'personalized_recs' => true,
+        'share_reviews_publicly' => true,
+        'browsing_history' => true,
+    ];
+
     protected $attributes = [
         'status' => 'active',
     ];
@@ -35,6 +50,8 @@ class User extends Authenticatable
         'email_verified_at',
         'phone_verified_at',
         'last_active_at',
+        'notification_preferences',
+        'privacy_preferences',
     ];
 
     protected $hidden = [
@@ -50,8 +67,48 @@ class User extends Authenticatable
             'last_active_at' => 'datetime',
             'deactivated_at' => 'datetime',
             'deletion_scheduled_at' => 'datetime',
+            'notification_preferences' => 'array',
+            'privacy_preferences' => 'array',
             'password' => 'hashed',
         ];
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    public function resolvedNotificationPreferences(): array
+    {
+        $stored = is_array($this->notification_preferences) ? $this->notification_preferences : [];
+        $resolved = [];
+        foreach (self::DEFAULT_NOTIFICATION_PREFERENCES as $key => $default) {
+            $resolved[$key] = array_key_exists($key, $stored) ? (bool) $stored[$key] : $default;
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * @return array<string, bool>
+     */
+    public function resolvedPrivacyPreferences(): array
+    {
+        $stored = is_array($this->privacy_preferences) ? $this->privacy_preferences : [];
+        $resolved = [];
+        foreach (self::DEFAULT_PRIVACY_PREFERENCES as $key => $default) {
+            $resolved[$key] = array_key_exists($key, $stored) ? (bool) $stored[$key] : $default;
+        }
+
+        return $resolved;
+    }
+
+    public function allowsNotification(string $key): bool
+    {
+        return $this->resolvedNotificationPreferences()[$key] ?? true;
+    }
+
+    public function allowsPublicReviewName(): bool
+    {
+        return $this->resolvedPrivacyPreferences()['share_reviews_publicly'] ?? true;
     }
 
     public function isOnline(): bool

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
+use App\Models\UserNotification;
 use App\Services\Order\OrderService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -133,6 +134,41 @@ class StoreOrderController extends Controller
         AuditLog::log('order_status_updated', Order::class, $order->id, $store->id, ['status' => $oldStatus], ['status' => $order->status], $request->user()->id);
 
         $order->loadMissing(['parent:id,order_number', 'user:id,name,email,avatar,created_at', 'items.variant', 'items.product.primaryImage']);
+
+        if ($order->user_id && $oldStatus !== $order->status) {
+            $parentNumber = $order->parent?->order_number
+                ?? preg_replace('/-S\d+$/', '', (string) $order->order_number);
+            $statusTitle = match ($order->status) {
+                'processing' => "Order #{$parentNumber} is being prepared",
+                'shipped' => "Order #{$parentNumber} has shipped",
+                'delivered' => "Order #{$parentNumber} was delivered",
+                'completed' => "Order #{$parentNumber} is complete",
+                'cancelled' => "Order #{$parentNumber} was cancelled",
+                default => "Order #{$parentNumber} status updated",
+            };
+            $statusBody = $store->name;
+            if (! empty($order->tracking_number)) {
+                $statusBody .= " · Tracking {$order->tracking_number}";
+            } elseif (! empty($validated['notes'])) {
+                $statusBody .= ' · '.mb_substr(trim((string) $validated['notes']), 0, 100);
+            }
+
+            UserNotification::notifyUser(
+                (int) $order->user_id,
+                'order',
+                $statusTitle,
+                $statusBody,
+                "/account/orders?order={$parentNumber}",
+                $store->logo,
+                [
+                    'order_id' => $order->parent_id ?? $order->id,
+                    'order_number' => $parentNumber,
+                    'store_id' => $store->id,
+                    'status' => $order->status,
+                    'sender_name' => $store->name,
+                ]
+            );
+        }
         $order->setAttribute(
             'customer_orders_count',
             $order->user_id

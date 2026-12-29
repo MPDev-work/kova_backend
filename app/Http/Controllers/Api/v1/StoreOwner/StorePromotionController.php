@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\v1\StoreOwner;
 
 use App\Http\Controllers\Controller;
 use App\Models\Promotion;
+use App\Models\User;
+use App\Models\UserNotification;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -69,6 +71,39 @@ class StorePromotionController extends Controller
             'end_date' => $endAt,
             'is_active' => $validated['is_active'] ?? true,
         ]));
+
+        if ($promotion->is_active) {
+            $discountText = $promotion->discount_type === 'percentage'
+                ? rtrim(rtrim(number_format((float) $promotion->discount_value, 2, '.', ''), '0'), '.').'% off'
+                : '$'.number_format((float) $promotion->discount_value, 2).' off';
+            $promoBody = "Use code {$promotion->code} for {$discountText}";
+
+            $store->followers()
+                ->select(['users.id', 'users.notification_preferences'])
+                ->where('users.id', '!=', $request->user()->id)
+                ->chunkById(200, function ($followers) use ($store, $promotion, $promoBody): void {
+                    foreach ($followers as $follower) {
+                        if (! $follower instanceof User || ! $follower->allowsNotification('store_promotions')) {
+                            continue;
+                        }
+                        UserNotification::create([
+                            'user_id' => $follower->id,
+                            'type' => 'promotion',
+                            'title' => "New voucher from {$store->name}",
+                            'body' => $promoBody,
+                            'avatar_url' => $store->logo,
+                            'action_url' => "/store/{$store->slug}",
+                            'data' => [
+                                'store_id' => $store->id,
+                                'store_slug' => $store->slug,
+                                'promotion_id' => $promotion->id,
+                                'code' => $promotion->code,
+                                'sender_name' => $store->name,
+                            ],
+                        ]);
+                    }
+                }, 'users.id', 'id');
+        }
 
         return $this->createdResponse($promotion, 'Promotion created successfully.');
     }

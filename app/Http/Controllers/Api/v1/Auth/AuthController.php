@@ -1058,6 +1058,8 @@ class AuthController extends Controller
             'email_verified_at' => $user->email_verified_at,
             'phone_verified_at' => $user->phone_verified_at,
             'created_at' => $user->created_at,
+            'notification_preferences' => $user->resolvedNotificationPreferences(),
+            'privacy_preferences' => $user->resolvedPrivacyPreferences(),
             'roles' => $user->roles->pluck('slug'),
             'store' => $user->store,
         ];

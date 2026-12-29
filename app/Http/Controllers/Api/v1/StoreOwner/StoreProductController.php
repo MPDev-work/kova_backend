@@ -11,6 +11,8 @@ use App\Models\ProductAttribute;
 use App\Models\ProductImage;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Models\UserNotification;
+use App\Models\WishlistItem;
 use App\Services\Cloudinary\MediaService;
 use App\Services\Product\SkuGeneratorService;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -414,6 +416,9 @@ class StoreProductController extends Controller
         $removedVariantImageUrls = [];
         $oldSupportMediaUrls = is_array($product->support_media) ? $product->support_media : [];
         $hasSupportMediaPayload = array_key_exists('support_media', $validated);
+        $oldEffectivePrice = ($product->discount_price !== null && (float) $product->discount_price > 0)
+            ? (float) $product->discount_price
+            : (float) $product->regular_price;
 
         DB::transaction(function () use (
             $store,
@@ -681,6 +686,54 @@ class StoreProductController extends Controller
 
         if (! empty($cleanupTargets)) {
             $this->mediaService->scheduleBulkDeleteForUser($request->user(), $cleanupTargets);
+        }
+
+        $newEffectivePrice = ($product->discount_price !== null && (float) $product->discount_price > 0)
+            ? (float) $product->discount_price
+            : (float) $product->regular_price;
+
+        if (
+            $product->status === 'published'
+            && $oldEffectivePrice > 0
+            && $newEffectivePrice > 0
+            && $newEffectivePrice < $oldEffectivePrice
+        ) {
+            $product->loadMissing('primaryImage');
+            $oldFormatted = number_format($oldEffectivePrice, 2);
+            $newFormatted = number_format($newEffectivePrice, 2);
+            $thumbUrl = $product->primaryImage?->image_url ?? $store->logo;
+
+            WishlistItem::where('product_id', $product->id)
+                ->with(['wishlist.user:id,notification_preferences'])
+                ->chunkById(200, function ($items) use ($product, $store, $oldEffectivePrice, $newEffectivePrice, $oldFormatted, $newFormatted, $thumbUrl, $request): void {
+                    foreach ($items as $wishlistItem) {
+                        $recipient = $wishlistItem->wishlist?->user;
+                        if (
+                            ! $recipient instanceof User
+                            || $recipient->id === $request->user()->id
+                            || ! $recipient->allowsNotification('wishlist_price_drops')
+                        ) {
+                            continue;
+                        }
+
+                        UserNotification::create([
+                            'user_id' => $recipient->id,
+                            'type' => 'price_drop',
+                            'title' => "Price drop on {$product->name}",
+                            'body' => "Now \${$newFormatted} (was \${$oldFormatted}) · {$store->name}",
+                            'avatar_url' => $thumbUrl,
+                            'action_url' => "/product/{$product->slug}",
+                            'data' => [
+                                'product_id' => $product->id,
+                                'product_slug' => $product->slug,
+                                'store_id' => $store->id,
+                                'old_price' => $oldEffectivePrice,
+                                'new_price' => $newEffectivePrice,
+                                'sender_name' => $store->name,
+                            ],
+                        ]);
+                    }
+                });
         }
 
         return $this->successResponse(
