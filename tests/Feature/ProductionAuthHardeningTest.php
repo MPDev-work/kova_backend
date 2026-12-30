@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Mail\LoginVerificationCodeMail;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Notification\SmsOtpService;
@@ -510,5 +511,58 @@ class ProductionAuthHardeningTest extends TestCase
             'password' => 'WrongAgain!',
         ])->assertStatus(422)
             ->assertJsonPath('data.attempts_remaining', 4);
+    }
+
+    public function test_deactivated_account_login_always_sends_otp_even_when_login_otp_is_disabled(): void
+    {
+        Config::set('auth.login_otp_enabled', false);
+        Mail::fake();
+
+        $user = $this->createCustomer([
+            'email' => 'reactivate-me@example.com',
+            'password' => Hash::make('CorrectPass123!'),
+            'status' => 'deactivated',
+            'deactivated_at' => now()->subDay(),
+        ]);
+
+        $loginRes = $this->postJson('/api/v1/auth/login', [
+            'identifier' => $user->email,
+            'password' => 'CorrectPass123!',
+        ]);
+
+        $loginRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.requires_verification', true)
+            ->assertJsonPath('data.channel', 'email');
+
+        $challengeToken = (string) $loginRes->json('data.challenge_token');
+        $this->assertNotEmpty($challengeToken);
+        $this->assertSame('deactivated', $user->fresh()->status);
+
+        $sentCode = null;
+        Mail::assertSent(LoginVerificationCodeMail::class, function (LoginVerificationCodeMail $mail) use ($user, &$sentCode) {
+            if ($mail->hasTo($user->email)) {
+                $sentCode = $mail->code;
+
+                return true;
+            }
+
+            return false;
+        });
+
+        $this->assertNotNull($sentCode);
+
+        $verifyRes = $this->postJson('/api/v1/auth/login/verify', [
+            'challenge_token' => $challengeToken,
+            'code' => $sentCode,
+        ]);
+
+        $verifyRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'Welcome back! Your account has been reactivated.');
+
+        $this->assertNotEmpty($verifyRes->json('data.token'));
+        $this->assertSame('active', $user->fresh()->status);
+        $this->assertNull($user->fresh()->deactivated_at);
     }
 }

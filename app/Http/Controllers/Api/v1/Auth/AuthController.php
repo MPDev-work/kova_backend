@@ -228,12 +228,23 @@ class AuthController extends Controller
             return $this->errorResponse('Your account is currently unavailable. Please contact support for help.', null, 403);
         }
 
-        if (! config('auth.login_otp_enabled', false)) {
+        $requiresReactivationOtp = in_array($user->status, ['deactivated', 'pending_deletion'], true);
+
+        if (! config('auth.login_otp_enabled', false) && ! $requiresReactivationOtp) {
             return $this->completeLogin($user, $validated['device_name'] ?? 'auth-token');
         }
 
         $channel = $isEmailLogin ? 'email' : 'phone';
         $target = $this->resolveUserChannelTarget($user, $channel);
+
+        if ($target === null) {
+            $fallbackChannel = $channel === 'email' ? 'phone' : 'email';
+            $fallbackTarget = $this->resolveUserChannelTarget($user, $fallbackChannel);
+            if ($fallbackTarget !== null) {
+                $channel = $fallbackChannel;
+                $target = $fallbackTarget;
+            }
+        }
 
         if ($target === null) {
             return $this->errorResponse(
