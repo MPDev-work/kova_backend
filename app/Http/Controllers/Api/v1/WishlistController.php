@@ -18,6 +18,8 @@ class WishlistController extends Controller
         $items = WishlistItem::where('wishlist_id', $wishlist->id)
             ->with([
                 'product.primaryImage',
+                'product.images',
+                'product.variants' => fn ($q) => $q->where('is_active', true)->orderBy('sort_order')->orderBy('id'),
                 'product.store.shippingMethods' => fn ($q) => $q->where('is_active', true),
             ])
             ->get();
